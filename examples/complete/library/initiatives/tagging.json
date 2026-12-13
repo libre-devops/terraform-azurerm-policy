@@ -1,0 +1,64 @@
+{
+  "name": "tagging",
+  "properties": {
+    "displayName": "Tagging",
+    "description": "A tag must be present, and hold one of the allowed values. The built-in member is referenced by its GUID; the library member by an id ending in its name, resolved by the module whatever management group the id names.",
+    "metadata": {
+      "category": "Tags",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "tagName": {
+        "type": "String",
+        "defaultValue": "Environment",
+        "metadata": {
+          "displayName": "Tag name",
+          "description": "The tag every resource must carry."
+        }
+      },
+      "allowedValues": {
+        "type": "Array",
+        "metadata": {
+          "displayName": "Allowed values",
+          "description": "The values the tag may hold."
+        }
+      },
+      "valueEffect": {
+        "type": "String",
+        "allowedValues": ["Audit", "Deny", "Disabled"],
+        "defaultValue": "Audit",
+        "metadata": {
+          "displayName": "Effect for a value outside the list",
+          "description": "Require a tag on resources always denies, so its rollout is the assignment's enforcement mode."
+        }
+      }
+    },
+    "policyDefinitionGroups": [
+      {
+        "name": "tagging",
+        "displayName": "Tagging",
+        "category": "Tags"
+      }
+    ],
+    "policyDefinitions": [
+      {
+        "policyDefinitionReferenceId": "requireTag",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/871b6d14-10aa-478d-b590-94f262ecfa99",
+        "parameters": {
+          "tagName": { "value": "[parameters('tagName')]" }
+        },
+        "groupNames": ["tagging"]
+      },
+      {
+        "policyDefinitionReferenceId": "tagValueAllowed",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/tag-value-allowed",
+        "parameters": {
+          "tagName": { "value": "[parameters('tagName')]" },
+          "allowedValues": { "value": "[parameters('allowedValues')]" },
+          "effect": { "value": "[parameters('valueEffect')]" }
+        },
+        "groupNames": ["tagging"]
+      }
+    ]
+  }
+}

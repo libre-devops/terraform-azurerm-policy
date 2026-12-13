@@ -28,6 +28,11 @@ output "policy_exemptions" {
   value       = module.policy.policy_exemptions
 }
 
+output "policy_library" {
+  description = "What the library folder loaded, with the file each key came from."
+  value       = module.policy.policy_library
+}
+
 output "policy_set_definition_ids" {
   description = "Map of custom initiative key to set definition id."
   value       = module.policy.policy_set_definition_ids

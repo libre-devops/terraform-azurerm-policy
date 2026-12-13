@@ -14,6 +14,13 @@ resource "azurerm_policy_definition" "this" {
   parameters  = each.value.parameters == null ? null : try(tostring(each.value.parameters), jsonencode(each.value.parameters))
   metadata    = each.value.metadata == null ? null : try(tostring(each.value.metadata), jsonencode(each.value.metadata))
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition     = each.value.policy_rule != null
@@ -43,6 +50,7 @@ resource "azurerm_policy_set_definition" "this" {
       parameter_values     = policy_definition_reference.value.parameter_values == null ? null : try(tostring(policy_definition_reference.value.parameter_values), jsonencode(policy_definition_reference.value.parameter_values))
       reference_id         = policy_definition_reference.value.reference_id
       policy_group_names   = policy_definition_reference.value.policy_group_names
+      version              = policy_definition_reference.value.version
     }
   }
 
@@ -57,14 +65,21 @@ resource "azurerm_policy_set_definition" "this" {
     }
   }
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition = alltrue([
         for r in each.value.policy_definition_references :
         (r.policy_definition_id == null) != (r.definition_key == null) &&
-        (r.definition_key == null || contains(keys(var.policy_definitions), coalesce(r.definition_key, "-")))
+        (r.definition_key == null || contains(keys(local.definitions_cfg), coalesce(r.definition_key, "-")))
       ])
-      error_message = "Each reference in policy_set_definitions \"${each.key}\" must set exactly one of policy_definition_id or definition_key, and any definition_key must exist in policy_definitions."
+      error_message = "Each member of initiative \"${each.key}\" must set exactly one of policy_definition_id or definition_key, and any definition_key must be a definition this module call creates (policy_definitions, the policy library or a guardrail pack)."
     }
   }
 }
@@ -88,6 +103,7 @@ resource "azurerm_management_group_policy_set_definition" "this" {
       parameter_values     = policy_definition_reference.value.parameter_values == null ? null : try(tostring(policy_definition_reference.value.parameter_values), jsonencode(policy_definition_reference.value.parameter_values))
       reference_id         = policy_definition_reference.value.reference_id
       policy_group_names   = policy_definition_reference.value.policy_group_names
+      version              = policy_definition_reference.value.version
     }
   }
 
@@ -102,14 +118,21 @@ resource "azurerm_management_group_policy_set_definition" "this" {
     }
   }
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition = alltrue([
         for r in each.value.policy_definition_references :
         (r.policy_definition_id == null) != (r.definition_key == null) &&
-        (r.definition_key == null || contains(keys(var.policy_definitions), coalesce(r.definition_key, "-")))
+        (r.definition_key == null || contains(keys(local.definitions_cfg), coalesce(r.definition_key, "-")))
       ])
-      error_message = "Each reference in policy_set_definitions \"${each.key}\" must set exactly one of policy_definition_id or definition_key, and any definition_key must exist in policy_definitions."
+      error_message = "Each member of initiative \"${each.key}\" must set exactly one of policy_definition_id or definition_key, and any definition_key must be a definition this module call creates (policy_definitions, the policy library or a guardrail pack)."
     }
   }
 }
@@ -155,6 +178,7 @@ resource "azurerm_management_group_policy_assignment" "this" {
       dynamic "selectors" {
         for_each = overrides.value.selectors
         content {
+          kind   = selectors.value.kind
           in     = selectors.value.in
           not_in = selectors.value.not_in
         }
@@ -177,10 +201,17 @@ resource "azurerm_management_group_policy_assignment" "this" {
     }
   }
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition     = each.value.valid_catalog_key
-      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
+      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. ${lookup(local.retired_catalog_keys, each.value.bare_key, "")}Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
     }
     precondition {
       condition     = each.value.effect_ok
@@ -238,6 +269,7 @@ resource "azurerm_subscription_policy_assignment" "this" {
       dynamic "selectors" {
         for_each = overrides.value.selectors
         content {
+          kind   = selectors.value.kind
           in     = selectors.value.in
           not_in = selectors.value.not_in
         }
@@ -260,6 +292,13 @@ resource "azurerm_subscription_policy_assignment" "this" {
     }
   }
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition     = each.value.scope != null
@@ -275,7 +314,7 @@ resource "azurerm_subscription_policy_assignment" "this" {
     }
     precondition {
       condition     = each.value.valid_catalog_key
-      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
+      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. ${lookup(local.retired_catalog_keys, each.value.bare_key, "")}Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
     }
     precondition {
       condition     = each.value.effect_ok
@@ -329,6 +368,7 @@ resource "azurerm_resource_group_policy_assignment" "this" {
       dynamic "selectors" {
         for_each = overrides.value.selectors
         content {
+          kind   = selectors.value.kind
           in     = selectors.value.in
           not_in = selectors.value.not_in
         }
@@ -351,10 +391,17 @@ resource "azurerm_resource_group_policy_assignment" "this" {
     }
   }
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition     = each.value.valid_catalog_key
-      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
+      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. ${lookup(local.retired_catalog_keys, each.value.bare_key, "")}Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
     }
     precondition {
       condition     = each.value.effect_ok
@@ -412,6 +459,7 @@ resource "azurerm_resource_policy_assignment" "this" {
       dynamic "selectors" {
         for_each = overrides.value.selectors
         content {
+          kind   = selectors.value.kind
           in     = selectors.value.in
           not_in = selectors.value.not_in
         }
@@ -434,10 +482,17 @@ resource "azurerm_resource_policy_assignment" "this" {
     }
   }
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition     = each.value.valid_catalog_key
-      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
+      error_message = "baseline_policies key \"${each.value.bare_key}\" is not in the catalog. ${lookup(local.retired_catalog_keys, each.value.bare_key, "")}Valid keys: ${join(", ", sort(keys(local.baseline_catalog)))}."
     }
     precondition {
       condition     = each.value.effect_ok
@@ -474,6 +529,12 @@ resource "azurerm_role_assignment" "policy_identity" {
   principal_type                   = "ServicePrincipal"
   skip_service_principal_aad_check = true
   description                      = "Grants the policy assignment's managed identity the role its Modify/DeployIfNotExists definition requires."
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+  }
 }
 
 # ---------- Exemptions ----------
@@ -497,6 +558,13 @@ resource "azurerm_management_group_policy_exemption" "this" {
   expires_on                      = each.value.expires_on
   policy_definition_reference_ids = each.value.policy_definition_reference_ids
   metadata                        = each.value.metadata
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
 
   lifecycle {
     precondition {
@@ -523,6 +591,13 @@ resource "azurerm_subscription_policy_exemption" "this" {
   expires_on                      = each.value.expires_on
   policy_definition_reference_ids = each.value.policy_definition_reference_ids
   metadata                        = each.value.metadata
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
 
   lifecycle {
     precondition {
@@ -558,6 +633,13 @@ resource "azurerm_resource_group_policy_exemption" "this" {
   policy_definition_reference_ids = each.value.policy_definition_reference_ids
   metadata                        = each.value.metadata
 
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
   lifecycle {
     precondition {
       condition     = each.value.internal_key_ok
@@ -583,6 +665,13 @@ resource "azurerm_resource_policy_exemption" "this" {
   expires_on                      = each.value.expires_on
   policy_definition_reference_ids = each.value.policy_definition_reference_ids
   metadata                        = each.value.metadata
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
 
   lifecycle {
     precondition {

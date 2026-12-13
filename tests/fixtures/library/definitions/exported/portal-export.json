@@ -1,0 +1,26 @@
+{
+  "id": "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/audit-untagged-resource-groups",
+  "type": "Microsoft.Authorization/policyDefinitions",
+  "name": "audit-untagged-resource-groups",
+  "properties": {
+    "policyType": "Custom",
+    "displayName": "Resource groups should carry an Owner tag",
+    "mode": "All",
+    "metadata": {
+      "category": "Tags",
+      "createdBy": "00000000-0000-0000-0000-000000000000",
+      "createdOn": "2026-01-01T00:00:00Z",
+      "updatedBy": null,
+      "updatedOn": null
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          { "field": "type", "equals": "Microsoft.Resources/subscriptions/resourceGroups" },
+          { "field": "tags['Owner']", "exists": "false" }
+        ]
+      },
+      "then": { "effect": "audit" }
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "name": "tag-value-allowed",
+  "properties": {
+    "displayName": "Tag values should come from an allowed list",
+    "description": "Flags resources whose tag holds a value outside the allowed list. A resource without the tag is left to Require a tag on resources, so the pair say exactly what is wrong. No built-in does this: the only one, for the environment tag, is deprecated.",
+    "mode": "Indexed",
+    "metadata": {
+      "category": "Tags",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "tagName": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Tag name",
+          "description": "The tag whose value is checked, such as Environment."
+        }
+      },
+      "allowedValues": {
+        "type": "Array",
+        "metadata": {
+          "displayName": "Allowed values",
+          "description": "The values the tag may hold. Azure Policy compares them without regard to case."
+        }
+      },
+      "effect": {
+        "type": "String",
+        "allowedValues": ["Audit", "Deny", "Disabled"],
+        "defaultValue": "Audit",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Audit to report, Deny to block, Disabled to switch off."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "[concat('tags[', parameters('tagName'), ']')]",
+            "exists": "true"
+          },
+          {
+            "field": "[concat('tags[', parameters('tagName'), ']')]",
+            "notIn": "[parameters('allowedValues')]"
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

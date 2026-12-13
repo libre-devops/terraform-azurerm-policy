@@ -18,7 +18,10 @@ The full surface of the module, everything scoped to a disposable resource group
 govern nothing but the example itself. The baseline exercises required parameters (allowed locations,
 VM SKUs), curated Deny defaults, an effect override, the fixed-Deny require-tag policy escalated to
 enforced, the identity-bearing Modify policy (system-assigned identity plus its automatic Contributor
-grant), and the MCSB initiative with a custom non-compliance message. The engine exercises a custom
+grant), the MCSB initiative with a custom non-compliance message, and the NCSC CAF compliance pack.
+The policy library folder ([`library`](./library)) holds a custom definition (allowed tag values) and
+an initiative pairing it with the built-in Require a tag on resources; both are created with no map
+entry, and the initiative is assigned by its file's name in DoNotEnforce. The engine exercises a custom
 definition (HCL policy rule), a custom initiative mixing that definition with a built-in, an
 assignment with per-reference non-compliance messages, a built-in assignment with overrides and
 resource selectors, and exemptions targeting a baseline entry (Mitigated) and an engine assignment

@@ -1,0 +1,7 @@
+{
+  "name": "same-name",
+  "properties": {
+    "displayName": "Two files, one name",
+    "policyRule": { "if": { "field": "type", "equals": "Microsoft.Network/networkInterfaces" }, "then": { "effect": "audit" } }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "network-guardrails",
+  "properties": {
+    "displayName": "Network guardrails",
+    "description": "Test fixture: a built-in member pinned to a version, a library member addressed by an id from another management group, and an external member passed through.",
+    "metadata": {
+      "category": "Network",
+      "createdBy": "00000000-0000-0000-0000-000000000000"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "allowedValues": ["Audit", "Deny", "Disabled"],
+        "defaultValue": "Audit"
+      }
+    },
+    "policyDefinitionGroups": [
+      { "name": "network", "displayName": "Network", "category": "Network" }
+    ],
+    "policyDefinitions": [
+      {
+        "policyDefinitionReferenceId": "nic-no-public-ip",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/83a86a26-fd1f-447c-b59d-e51f44264114",
+        "definitionVersion": "1.*.*",
+        "groupNames": ["network"]
+      },
+      {
+        "policyDefinitionReferenceId": "deny-basic-public-ip",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/deny-basic-public-ip",
+        "parameters": { "effect": { "value": "[parameters('effect')]" } },
+        "groupNames": ["network"]
+      },
+      {
+        "policyDefinitionReferenceId": "external",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/defined-elsewhere"
+      }
+    ]
+  }
+}

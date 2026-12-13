@@ -14,9 +14,10 @@
 
 # Terraform Azure Policy
 
-A KISS Azure Policy module: a curated baseline of sensible built-in policies to get you governing
-quickly, plus a simple engine for your own definitions, initiatives, assignments, and exemptions at
-any scope.
+A KISS Azure Policy module: a curated baseline of sensible built-in policies and compliance packs to
+get you governing quickly, a policy library folder where dropping in a JSON file is all it takes to
+create a definition or initiative, and a simple engine for your own definitions, initiatives,
+assignments, and exemptions at any scope.
 
 [![CI](https://github.com/libre-devops/terraform-azurerm-policy/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-azurerm-policy/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/libre-devops/terraform-azurerm-policy?sort=semver&label=release)](https://github.com/libre-devops/terraform-azurerm-policy/releases/latest)
@@ -29,7 +30,7 @@ any scope.
 
 This is deliberately NOT an enterprise landing-zone framework clone. It is the pragmatic middle
 ground: far better scale and consistency than clicking policies together manually, without the
-ceremony of a full ALZ policy estate. Two layers in one module:
+ceremony of a full ALZ policy estate. The layers, all in one module:
 
 - **The curated baseline** (`baseline_policies`): a catalog of sensible BUILT-IN Microsoft policies,
   assigned individually so each is toggled, tuned, and exempted on its own. Adding a policy is one map
@@ -39,6 +40,18 @@ ceremony of a full ALZ policy estate. Two layers in one module:
   require-tag pair roll out in **DoNotEnforce** until you escalate them. Every entry's GUID, parameter
   names, allowed effects, and role requirements were verified against the live platform, and every
   default is overridable per entry. The `baseline_catalog_keys` output lists the catalog.
+- **Deploying initiatives**, in the same catalog: `diagnostics_to_workspace` (allLogs resource logs
+  to a Log Analytics workspace, about 140 resource types) and `defender_plans` (every Defender for
+  Cloud plan, billed per resource), each with its managed identity and role grants handled.
+- **Compliance packs**, in the same catalog: Microsoft cloud security benchmark (v1 and v2), CIS Azure
+  Foundations v3.0.0, NIST SP 800-53 R5.1.1, PCI DSS v4, the NCSC Cyber Assessment Framework v3.2,
+  Cyber Essentials v3.1, UK OFFICIAL and UK NHS, and ISO 27001:2013, each one map entry
+  (`cis_azure_3_0_0 = {}`). They report and change nothing, apart from UK OFFICIAL and ISO 27001, whose
+  Guest Configuration members add an identity and an extension to virtual machines: those two start in
+  DoNotEnforce, with their identity and its Contributor grant in place for when you enforce them.
+- **The policy library** (`policy_library_path`): a folder of definition and initiative files in the
+  JSON Azure itself uses. Every file in it is created, with no map entry; see
+  [The policy library](#the-policy-library).
 - **The engine** (`policy_definitions`, `policy_set_definitions`, `policy_assignments`,
   `policy_exemptions`): your own policies, cleanly. A custom policy is one versioned .json rule file
   (hand-written or exported from the portal) plus one map entry, or an inline HCL object; assignments
@@ -63,12 +76,79 @@ One rule to remember: when a scope id is **computed** (a resource group created 
 example), set `scope_type` explicitly, because Terraform cannot inspect an unknown string to route the
 assignment.
 
+## The policy library
+
+Point `policy_library_path` at a folder and every `.json` file below it, subfolders included, is
+created. Each file is one definition or initiative in the shape the portal exports and
+`az policy definition show` prints, which is also the Azure Landing Zones library's shape:
+
+```json
+{
+  "name": "tag-value-allowed",
+  "properties": {
+    "displayName": "Tag values should come from an allowed list",
+    "mode": "Indexed",
+    "parameters": { "...": "..." },
+    "policyRule": { "if": { "...": "..." }, "then": { "effect": "[parameters('effect')]" } }
+  }
+}
+```
+
+- A file whose `properties` hold a `policyRule` is a definition; one whose `properties` hold
+  `policyDefinitions` is an initiative. Anything else fails the plan naming the file, as do a file that
+  is not JSON, two files with one name, a missing `displayName`, and a name that is also a
+  `policy_definitions` or `policy_set_definitions` key. Keep test cases out of the folder.
+- The key is the file's `name` (or its file name less `.json`). Assign a library item with
+  `definition_key` or `set_definition_key`, and exempt it like any other assignment; the
+  `policy_library` output lists every key and the file it came from.
+- An initiative member whose `policyDefinitionId` ends in the name of a definition this module call
+  creates is pointed at that definition, whatever scope the id names. So a member can be written as
+  `/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/tag-value-allowed`,
+  and an initiative exported from another management group or tenant loads unchanged. Built-in ids
+  (`/providers/Microsoft.Authorization/policyDefinitions/<guid>`) are never rewritten, and a member's
+  `definitionVersion` pins a built-in's version (`1.*.*`).
+- `createdBy`, `createdOn`, `updatedBy` and `updatedOn` are dropped from metadata: Azure writes them
+  itself, so sending an exported file's values back would differ on every plan.
+- Library items are created at `definition_management_group_id`, or in the provider's subscription
+  when that is null. A definition must live at or above every scope it is assigned to, so set it when
+  you assign at a management group. `policy_library_name_suffix` is appended to each Azure name (not
+  the key) when several module calls load one library into the same place.
+
+The [libre-devops/azure-policies](https://github.com/libre-devops/azure-policies) repository is a
+complete library built this way: guardrail initiatives by area, built-ins wherever one exists, custom
+definitions only where none does, each with tests.
+
+## Inputs are checked
+
+The map inputs are typed `any`, because their entries carry parameters of different shapes and
+Terraform gives every element of a `map(object)` one type. Terraform would therefore accept an
+attribute the module never reads, so a typo such as `enforced = false` used to be ignored without a
+word. Every map and guardrail input now fails the plan on an attribute it does not read, nested ones
+included (`policy_definition_references[0].parameters`, which should be `parameter_values`), naming
+each and listing the attributes it accepts.
+
+## Upgrading from 4.x
+
+5.0.0 changes no resource address, so an upgrade plans no replacements. Two things can stop a 4.x
+configuration from planning:
+
+- `activity_log_profile` is gone. Legacy log profiles stopped accepting new profiles in September 2025
+  and were converted to diagnostic settings on 15 September 2026, so the policy now points at a
+  retired feature. Use `activity_log_to_workspace` (DeployIfNotExists, with `logAnalytics` set to the
+  workspace's resource id), which sends the Activity Log through a subscription diagnostic setting.
+- An attribute the module does not read now fails the plan (see above). Fix the name it reports.
+
+Everything else is new and off by default: the policy library, the compliance packs and deploying
+initiatives,
+`definition_management_group_id` (the guardrail packs' definitions still go to the subscription
+unless it is set), `timeouts`, `version` on initiative members, and `kind` on override selectors.
+
 ## Usage
 
 ```hcl
 module "policy" {
   source  = "libre-devops/policy/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   scope_id = "/subscriptions/00000000-0000-0000-0000-000000000000"
 
@@ -89,9 +169,13 @@ module "policy" {
       enforce    = true
     }
 
-    # Broad audit coverage via the MCSB initiative.
-    mcsb = {}
+    # Broad audit coverage via the MCSB initiative, and a compliance pack.
+    mcsb            = {}
+    cis_azure_3_0_0 = {}
   }
+
+  # Every definition and initiative JSON file under policies/ is created.
+  policy_library_path = "${path.root}/policies"
 
   # The engine: anything custom.
   policy_definitions = {
@@ -127,11 +211,12 @@ module "policy" {
   `scope_type` pattern.
 - [`examples/complete`](./examples/complete) - the full surface: the baseline with parameters, effect
   and enforcement overrides, the identity-bearing Modify policy with its automatic role grant, the
-  MCSB initiative, custom definitions (one from a versioned .json file, one inline HCL), a custom
-  initiative, engine assignments with non-compliance
-  messages, overrides, and resource selectors, exemptions targeting baseline and engine assignments,
-  and the NSP guardrails pinned to a real network security perimeter. Everything is scoped to a disposable resource group, so the Deny effects govern nothing
-  but the example itself.
+  MCSB initiative and a compliance pack, a policy library folder (a custom definition and an
+  initiative pairing it with a built-in), custom definitions (one from a versioned .json file, one
+  inline HCL), a custom initiative, engine assignments with non-compliance messages, overrides, and
+  resource selectors, exemptions targeting baseline and engine assignments, and the NSP guardrails
+  pinned to a real network security perimeter. Everything is scoped to a disposable resource group,
+  so the Deny effects govern nothing but the example itself.
 
 ## Developing
 
@@ -142,7 +227,9 @@ just with `brew install just`, or `uv tool add rust-just` then `uv run just <rec
 
 Run `just` to list recipes: `just update-ldo-pwsh` (install or force-update LibreDevOpsHelpers from
 PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSScriptAnalyzer only),
-`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
+`just schema-coverage` (every argument of every provider resource is set, or listed with a reason in
+`.schema-coverage.yaml`), `just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and
+`just docs` (the
 plan/apply/destroy recipes mirror the action, including the storage firewall dance; `just e2e`
 applies an example then always destroys it, defaulting to `minimal`, so nothing is left running).
 Releasing is also `just`:

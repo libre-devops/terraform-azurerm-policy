@@ -30,6 +30,11 @@ DESC
 
   type    = any
   default = null
+
+  validation {
+    condition     = length((var.rg_lock_guardrails == null ? [] : sort(setsubtract(keys(var.rg_lock_guardrails), local.known_attributes.rg_lock_guardrails)))) == 0
+    error_message = "rg_lock_guardrails sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", (var.rg_lock_guardrails == null ? [] : sort(setsubtract(keys(var.rg_lock_guardrails), local.known_attributes.rg_lock_guardrails))))}. Known attributes: ${join(", ", local.known_attribute_help.rg_lock_guardrails)}."
+  }
 }
 
 locals {
@@ -91,7 +96,7 @@ locals {
       policy_rule         = file("${path.module}/policies/resource-group-lock-by-tag.json")
       parameters          = local.rg_locks_parameter_defs
       metadata            = { category = "General", version = "1.0.0" }
-      management_group_id = null
+      management_group_id = var.definition_management_group_id
     }
   } : {}
 

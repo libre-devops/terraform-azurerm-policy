@@ -70,6 +70,14 @@ output "policy_exemptions" {
   )
 }
 
+output "policy_library" {
+  description = "What policy_library_path loaded: each definition and initiative key (usable as definition_key or set_definition_key) and the file it came from, relative to the library folder."
+  value = {
+    definitions = { for name, files in local.library_definition_files : name => files[0] }
+    initiatives = { for name, files in local.library_initiative_files : name => files[0] }
+  }
+}
+
 output "policy_set_definition_ids" {
   description = "Map of custom initiative key to set definition id."
   value = merge(

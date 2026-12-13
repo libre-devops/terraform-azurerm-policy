@@ -3,8 +3,6 @@ locals {
   authored_display_prefix          = var.baseline_display_name_prefix == null ? "" : var.baseline_display_name_prefix
   authored_non_compliance_template = var.platform_contact_email == null ? var.baseline_non_compliance_message : "${var.baseline_non_compliance_message} Please contact ${var.platform_contact_email} for more info."
 
-  valid_scope_types = ["management_group", "subscription", "resource_group", "resource"]
-
   # A placeholder catalog entry substituted when a baseline key does not exist, so the expansion below
   # never errors mid-expression and the resource precondition can fail the plan with a readable
   # message instead (valid_catalog_key carries the verdict).
@@ -42,9 +40,11 @@ locals {
     }
   }
 
-  # Caller definitions plus the nsp_guardrails definitions (see nsp.tf); the guardrail keys are
-  # reserved and win a collision (a check block surfaces any shadowed caller entry).
+  # Library definitions (library.tf), caller definitions, and the guardrail packs' definitions (nsp.tf,
+  # locks.tf, guardrails.tf). The guardrail keys are reserved and win a collision with a caller entry
+  # (a check block surfaces any shadowed one); a library name colliding with anything fails the plan.
   definitions_cfg = merge(
+    local.library_definitions_cfg,
     {
       for k, raw in var.policy_definitions : k => {
         name                = try(raw.name, k)
@@ -62,7 +62,7 @@ locals {
     local.governance_definitions_cfg,
   )
 
-  set_definitions_cfg = {
+  set_definitions_cfg = merge(local.library_initiatives_cfg, {
     for k, raw in var.policy_set_definitions : k => {
       name                = try(raw.name, k)
       display_name        = try(raw.display_name, k)
@@ -78,6 +78,7 @@ locals {
           parameter_values     = try(r.parameter_values, null)
           reference_id         = try(r.reference_id, null)
           policy_group_names   = try(r.policy_group_names, null)
+          version              = try(r.version, null)
         }
       ]
 
@@ -91,7 +92,7 @@ locals {
         }
       ]
     }
-  }
+  })
 
   sets_sub = { for k, sd in local.set_definitions_cfg : k => sd if sd.management_group_id == null }
   sets_mg  = { for k, sd in local.set_definitions_cfg : k => sd if sd.management_group_id != null }
@@ -131,6 +132,7 @@ locals {
           value = o.value
           selectors = [
             for s in try(coalesce(o.selectors), []) : {
+              kind   = try(s.kind, null)
               in     = try(s.in, null)
               not_in = try(s.not_in, null)
             }
@@ -269,8 +271,8 @@ locals {
       # || on all versions, so the right side must evaluate safely even when the key is null.
       target_ok = (
         length([for t in [a.policy_definition_id, a.definition_key, a.set_definition_key] : t if t != null]) == 1 &&
-        (a.definition_key == null || contains(keys(var.policy_definitions), coalesce(a.definition_key, "-"))) &&
-        (a.set_definition_key == null || contains(keys(var.policy_set_definitions), coalesce(a.set_definition_key, "-")))
+        (a.definition_key == null || contains(keys(local.definitions_cfg), coalesce(a.definition_key, "-"))) &&
+        (a.set_definition_key == null || contains(keys(local.set_definitions_cfg), coalesce(a.set_definition_key, "-")))
       )
       effect_ok          = true
       missing_parameters = toset([])

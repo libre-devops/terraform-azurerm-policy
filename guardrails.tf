@@ -18,6 +18,11 @@ DESC
 
   type    = any
   default = null
+
+  validation {
+    condition     = length((var.rbac_guardrails == null ? [] : sort(setsubtract(keys(var.rbac_guardrails), local.known_attributes.rbac_guardrails)))) == 0
+    error_message = "rbac_guardrails sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", (var.rbac_guardrails == null ? [] : sort(setsubtract(keys(var.rbac_guardrails), local.known_attributes.rbac_guardrails))))}. Known attributes: ${join(", ", local.known_attribute_help.rbac_guardrails)}."
+  }
 }
 
 variable "nsg_guardrails" {
@@ -33,6 +38,11 @@ DESC
 
   type    = any
   default = null
+
+  validation {
+    condition     = length((var.nsg_guardrails == null ? [] : sort(setsubtract(keys(var.nsg_guardrails), local.known_attributes.nsg_guardrails)))) == 0
+    error_message = "nsg_guardrails sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", (var.nsg_guardrails == null ? [] : sort(setsubtract(keys(var.nsg_guardrails), local.known_attributes.nsg_guardrails))))}. Known attributes: ${join(", ", local.known_attribute_help.nsg_guardrails)}."
+  }
 }
 
 locals {
@@ -95,7 +105,7 @@ locals {
         }
       })
       metadata            = { category = "Identity", version = "1.0.0" }
-      management_group_id = null
+      management_group_id = var.definition_management_group_id
     }
   } : {}
 
@@ -108,7 +118,7 @@ locals {
       policy_rule         = file("${path.module}/policies/nsg-permissive-inbound-rule.json")
       parameters          = local.governance_effect_parameter
       metadata            = { category = "Network", version = "1.0.0" }
-      management_group_id = null
+      management_group_id = var.definition_management_group_id
     }
   } : {}
 

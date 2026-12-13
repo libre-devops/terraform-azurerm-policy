@@ -55,6 +55,14 @@ module "policy" {
   # "... Please contact platform@example.com for more info."
   platform_contact_email = "platform@example.com"
 
+  # ---------- The policy library: drop a JSON file in, and it exists ----------
+  # Every definition and initiative under library/ is created with no map entry, in the JSON Azure
+  # itself uses (the portal's export, az policy definition show). The suffix keeps concurrent runs of
+  # this example apart, since custom definition names are unique per subscription. For a full,
+  # tested library of guardrail initiatives see libre-devops/azure-policies.
+  policy_library_path        = "${path.module}/library"
+  policy_library_name_suffix = "-${terraform.workspace}"
+
   # ---------- NSP guardrails: ready-made custom policies (no built-ins exist for this) ----------
   # Flags associations not in Enforced mode, and storage accounts / key vaults in the scope that are
   # not associated with the approved perimeter above.
@@ -130,6 +138,9 @@ module "policy" {
     # Noisy audits, surfaced for compliance data.
     vm_management_ports_closed = {}
     audit_custom_rbac_roles    = {}
+
+    # A compliance pack: the UK NCSC Cyber Assessment Framework, audit only.
+    ncsc_caf_3_2 = {}
   }
 
   # ---------- Engine: custom definitions ----------
@@ -201,6 +212,18 @@ module "policy" {
 
   # ---------- Engine: assignments of the initiative and a built-in, with the full block surface ----
   policy_assignments = {
+    # The library initiative, assigned by its file's name. Report first: DoNotEnforce until the
+    # compliance view is clean, then enforce = true (Require a tag on resources always denies).
+    tagging = {
+      set_definition_key = "tagging"
+      display_name       = "Tagging"
+      enforce            = false
+      parameters = {
+        tagName       = "Environment"
+        allowedValues = ["prd", "dev", "tst"]
+      }
+    }
+
     # The file-based custom definition, assigned by key.
     deny-public-ip = {
       definition_key = "deny-public-ip"

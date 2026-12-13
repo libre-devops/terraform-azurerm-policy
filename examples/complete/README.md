@@ -18,7 +18,10 @@ The full surface of the module, everything scoped to a disposable resource group
 govern nothing but the example itself. The baseline exercises required parameters (allowed locations,
 VM SKUs), curated Deny defaults, an effect override, the fixed-Deny require-tag policy escalated to
 enforced, the identity-bearing Modify policy (system-assigned identity plus its automatic Contributor
-grant), and the MCSB initiative with a custom non-compliance message. The engine exercises a custom
+grant), the MCSB initiative with a custom non-compliance message, and the NCSC CAF compliance pack.
+The policy library folder ([`library`](./library)) holds a custom definition (allowed tag values) and
+an initiative pairing it with the built-in Require a tag on resources; both are created with no map
+entry, and the initiative is assigned by its file's name in DoNotEnforce. The engine exercises a custom
 definition (HCL policy rule), a custom initiative mixing that definition with a built-in, an
 assignment with per-reference non-compliance messages, a built-in assignment with overrides and
 resource selectors, and exemptions targeting a baseline entry (Mitigated) and an engine assignment
@@ -90,6 +93,14 @@ module "policy" {
   # Every module-authored assignment carries the branding and, when set, the contact sentence:
   # "... Please contact platform@example.com for more info."
   platform_contact_email = "platform@example.com"
+
+  # ---------- The policy library: drop a JSON file in, and it exists ----------
+  # Every definition and initiative under library/ is created with no map entry, in the JSON Azure
+  # itself uses (the portal's export, az policy definition show). The suffix keeps concurrent runs of
+  # this example apart, since custom definition names are unique per subscription. For a full,
+  # tested library of guardrail initiatives see libre-devops/azure-policies.
+  policy_library_path        = "${path.module}/library"
+  policy_library_name_suffix = "-${terraform.workspace}"
 
   # ---------- NSP guardrails: ready-made custom policies (no built-ins exist for this) ----------
   # Flags associations not in Enforced mode, and storage accounts / key vaults in the scope that are
@@ -166,6 +177,9 @@ module "policy" {
     # Noisy audits, surfaced for compliance data.
     vm_management_ports_closed = {}
     audit_custom_rbac_roles    = {}
+
+    # A compliance pack: the UK NCSC Cyber Assessment Framework, audit only.
+    ncsc_caf_3_2 = {}
   }
 
   # ---------- Engine: custom definitions ----------
@@ -237,6 +251,18 @@ module "policy" {
 
   # ---------- Engine: assignments of the initiative and a built-in, with the full block surface ----
   policy_assignments = {
+    # The library initiative, assigned by its file's name. Report first: DoNotEnforce until the
+    # compliance view is clean, then enforce = true (Require a tag on resources always denies).
+    tagging = {
+      set_definition_key = "tagging"
+      display_name       = "Tagging"
+      enforce            = false
+      parameters = {
+        tagName       = "Environment"
+        allowedValues = ["prd", "dev", "tst"]
+      }
+    }
+
     # The file-based custom definition, assigned by key.
     deny-public-ip = {
       definition_key = "deny-public-ip"
@@ -294,7 +320,7 @@ module "policy" {
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
 | <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 4.0.0, < 5.0.0 |
 
@@ -305,7 +331,7 @@ No providers.
 ## Modules
 
 | Name | Source | Version |
-|------|--------|---------|
+| ---- | ------ | ------- |
 | <a name="module_nsp"></a> [nsp](#module\_nsp) | libre-devops/network-security-perimeter/azurerm | ~> 4.0 |
 | <a name="module_policy"></a> [policy](#module\_policy) | ../../ | n/a |
 | <a name="module_rg"></a> [rg](#module\_rg) | libre-devops/rg/azurerm | ~> 4.0 |
@@ -318,7 +344,7 @@ No resources.
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_deployed_branch"></a> [deployed\_branch](#input\_deployed\_branch) | Git branch the deployment came from. Auto-filled in CI from TF\_VAR\_deployed\_branch. | `string` | `""` | no |
 | <a name="input_deployed_repo"></a> [deployed\_repo](#input\_deployed\_repo) | Repository URL the deployment came from. Auto-filled in CI from TF\_VAR\_deployed\_repo. | `string` | `""` | no |
 | <a name="input_loc"></a> [loc](#input\_loc) | Outfix: short Azure region code used in resource names (for example uks). | `string` | `"uks"` | no |
@@ -328,12 +354,13 @@ No resources.
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_baseline_assignment_ids"></a> [baseline\_assignment\_ids](#output\_baseline\_assignment\_ids) | Map of baseline catalog key to assignment id. |
 | <a name="output_baseline_catalog_keys"></a> [baseline\_catalog\_keys](#output\_baseline\_catalog\_keys) | Every key the curated baseline catalog offers. |
 | <a name="output_identity_role_assignment_ids"></a> [identity\_role\_assignment\_ids](#output\_identity\_role\_assignment\_ids) | Role assignments granted to policy-assignment managed identities. |
 | <a name="output_policy_assignments"></a> [policy\_assignments](#output\_policy\_assignments) | All assignments with id, scope, enforcement, and identity principal. |
 | <a name="output_policy_definition_ids"></a> [policy\_definition\_ids](#output\_policy\_definition\_ids) | Map of custom definition key to definition id. |
 | <a name="output_policy_exemptions"></a> [policy\_exemptions](#output\_policy\_exemptions) | All exemptions with id, category, and the exempted assignment. |
+| <a name="output_policy_library"></a> [policy\_library](#output\_policy\_library) | What the library folder loaded, with the file each key came from. |
 | <a name="output_policy_set_definition_ids"></a> [policy\_set\_definition\_ids](#output\_policy\_set\_definition\_ids) | Map of custom initiative key to set definition id. |
 <!-- END_TF_DOCS -->

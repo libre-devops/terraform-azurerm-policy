@@ -1,8 +1,8 @@
 # The curated baseline catalog: sensible, enterprise-grade BUILT-IN policies, assigned individually.
 # Microsoft maintains the definitions; this file only records which ones the baseline offers and how
-# they are assigned by default. Every GUID, parameter name, allowed-effect list, and role requirement
-# below was verified against the live platform (az policy definition show) on 2026-07-02; do not edit
-# from memory, re-verify.
+# they are assigned by default. Every GUID, display name, parameter name, allowed-effect list, and role
+# requirement below was checked against the live platform (az policy definition list and
+# az policy set-definition list) on 2026-12-13; do not edit from memory, re-check.
 #
 # Catalog entry shape:
 #   policy_id            - full resource id of the built-in definition (or initiative when is_set).
@@ -20,6 +20,12 @@
 #   identity_role_definition_ids - role definition GUIDs a Modify/DeployIfNotExists assignment's
 #                          managed identity needs; non-empty marks the entry as identity-bearing.
 locals {
+  # Keys a release removed, with what to use now, so an upgrade fails with directions rather than only
+  # a list of valid keys.
+  retired_catalog_keys = {
+    activity_log_profile = "It was removed in 5.0.0 because legacy log profiles are retired: use activity_log_to_workspace, which streams the Activity Log through a diagnostic setting. "
+  }
+
   baseline_catalog = {
     # ---------- General / governance ----------
     allowed_locations = {
@@ -330,21 +336,60 @@ locals {
       identity_role_definition_ids = ["b24988ac-6180-42a0-ab88-20f7382dd24c"] # Contributor, per the definition's roleDefinitionIds
     }
 
-    # ---------- Monitoring / benchmark ----------
-    activity_log_profile = {
-      policy_id                    = "/providers/Microsoft.Authorization/policyDefinitions/7796937f-307b-4598-941c-67d3a05ebfe7"
+    # ---------- Monitoring ----------
+    # Replaces 4.x's activity_log_profile: legacy log profiles stopped accepting new profiles in
+    # September 2025 and were converted to diagnostic settings on 15 September 2026, so a policy
+    # asking for one now points at a retired feature.
+    activity_log_to_workspace = {
+      policy_id                    = "/providers/Microsoft.Authorization/policyDefinitions/2465583e-4e78-4c15-b6be-a36cbc7c8b0f"
       is_set                       = false
-      display_name                 = "Azure subscriptions should have a log profile for Activity Log"
+      display_name                 = "Configure Azure Activity logs to stream to specified Log Analytics workspace"
       category                     = "Monitoring"
-      description                  = "Surfaces subscriptions not exporting the Activity Log."
+      description                  = "Deploys a subscription diagnostic setting sending the Activity Log to a Log Analytics workspace. Configure logAnalytics (the workspace resource id); when the workspace sits outside the assignment scope, grant the assignment's identity Log Analytics Contributor on it as well."
       effect_parameter             = "effect"
-      allowed_effects              = ["AuditIfNotExists", "Disabled"]
-      default_effect               = "AuditIfNotExists"
+      allowed_effects              = ["DeployIfNotExists", "Disabled"]
+      default_effect               = "DeployIfNotExists"
+      default_parameters           = {}
+      required_parameters          = ["logAnalytics"]
+      default_enforce              = true
+      identity_role_definition_ids = ["749f88d5-cbae-40b8-bcfc-e573ddc772fa", "92aaf0da-9dab-42b6-94a3-d43ce8d16293"] # Monitoring Contributor, Log Analytics Contributor
+    }
+
+    diagnostics_to_workspace = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/0884adba-2312-4468-abeb-5422caed1038"
+      is_set                       = true
+      display_name                 = "Enable allLogs category group resource logging for supported resources to Log Analytics"
+      category                     = "Monitoring"
+      description                  = "Deploys a diagnostic setting sending the allLogs category group to a Log Analytics workspace, for about 140 resource types. Configure logAnalytics (the workspace resource id); AuditIfNotExists reports the missing settings without creating them."
+      effect_parameter             = "effect"
+      allowed_effects              = ["DeployIfNotExists", "AuditIfNotExists", "Disabled"]
+      default_effect               = "DeployIfNotExists"
+      default_parameters           = {}
+      required_parameters          = ["logAnalytics"]
+      default_enforce              = true
+      identity_role_definition_ids = ["92aaf0da-9dab-42b6-94a3-d43ce8d16293"] # Log Analytics Contributor, per the members' roleDefinitionIds
+    }
+
+    # ---------- Defender for Cloud ----------
+    defender_plans = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/f08c57cd-dbd6-49a4-a85e-9ae77ac959b0"
+      is_set                       = true
+      display_name                 = "Configure Microsoft Defender for Cloud plans"
+      category                     = "Security Center"
+      description                  = "Turns on the Defender for Cloud plans on every subscription in scope. The plans are billed per resource, so price them before assigning; the initiative takes no parameters, so narrow it with not_scopes or an exemption."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
       default_parameters           = {}
       required_parameters          = []
       default_enforce              = true
-      identity_role_definition_ids = []
+      identity_role_definition_ids = ["8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "fb1c8493-542b-48eb-b624-b4c8fea62acd"] # per the members' roleDefinitionIds
     }
+
+    # ---------- Benchmarks and regulatory compliance ----------
+    # Whole built-in initiatives, for reporting against a standard. Every member of these resolves to
+    # Audit, AuditIfNotExists, Manual or Disabled, so they change nothing, except the two marked as
+    # deploying the Guest Configuration prerequisites.
     mcsb = {
       policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/1f3afdf9-d0c9-4c3d-847f-89da613e70a8"
       is_set                       = true
@@ -358,6 +403,118 @@ locals {
       required_parameters          = []
       default_enforce              = true
       identity_role_definition_ids = []
+    }
+    mcsb_v2 = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/e3ec7e09-768c-4b64-882c-fcada3772047"
+      is_set                       = true
+      display_name                 = "Microsoft cloud security benchmark v2"
+      category                     = "Security Center"
+      description                  = "Assigns the MCSB v2 initiative (audit-natured, about 700 members) for compliance reporting against the second version of the benchmark."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = true
+      identity_role_definition_ids = []
+    }
+    cis_azure_3_0_0 = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/470a962c-86a0-433b-803a-3c176b5ce79c"
+      is_set                       = true
+      display_name                 = "CIS Azure Foundations v3.0.0"
+      category                     = "Regulatory Compliance"
+      description                  = "Reports compliance with the CIS Microsoft Azure Foundations Benchmark v3.0.0 (audit only)."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = true
+      identity_role_definition_ids = []
+    }
+    nist_sp_800_53_r5_1_1 = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/60205a79-6280-4e20-a147-e2011e09dc78"
+      is_set                       = true
+      display_name                 = "NIST SP 800-53 R5.1.1"
+      category                     = "Regulatory Compliance"
+      description                  = "Reports compliance with NIST SP 800-53 Release 5.1.1 (audit only; the older Rev. 5 initiative also deploys and modifies)."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = true
+      identity_role_definition_ids = []
+    }
+    pci_dss_4 = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/c676748e-3af9-4e22-bc28-50feed564afb"
+      is_set                       = true
+      display_name                 = "PCI DSS v4"
+      category                     = "Regulatory Compliance"
+      description                  = "Reports compliance with PCI DSS v4 (audit only; the v4.0.1 initiative also deploys)."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = true
+      identity_role_definition_ids = []
+    }
+    ncsc_caf_3_2 = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/6d220abf-cf6f-4b17-8f7e-0644c4cc84b4"
+      is_set                       = true
+      display_name                 = "NCSC Cyber Assurance Framework (CAF) v3.2"
+      category                     = "Regulatory Compliance"
+      description                  = "Reports compliance with the UK NCSC Cyber Assessment Framework v3.2 (audit only)."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = true
+      identity_role_definition_ids = []
+    }
+    cyber_essentials_3_1 = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/b2f588d7-1ed5-47c7-977d-b93dff520c4c"
+      is_set                       = true
+      display_name                 = "Cyber Essentials v3.1"
+      category                     = "Regulatory Compliance"
+      description                  = "Reports compliance with the UK Cyber Essentials scheme v3.1 (audit only)."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = true
+      identity_role_definition_ids = []
+    }
+    uk_official_uk_nhs = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/3937f550-eedd-4639-9c5e-294358be442e"
+      is_set                       = true
+      display_name                 = "UK OFFICIAL and UK NHS"
+      category                     = "Regulatory Compliance"
+      description                  = "Reports compliance with UK OFFICIAL and UK NHS. Four members deploy the Guest Configuration prerequisites to virtual machines (a system-assigned identity and the extension), so it starts in DoNotEnforce: set enforce = true to let it deploy them."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = false
+      identity_role_definition_ids = ["b24988ac-6180-42a0-ab88-20f7382dd24c"] # Contributor, per the Guest Configuration members' roleDefinitionIds
+    }
+    iso_27001_2013 = {
+      policy_id                    = "/providers/Microsoft.Authorization/policySetDefinitions/89c6cddc-1c73-4ac1-b19c-54d1a15a42f2"
+      is_set                       = true
+      display_name                 = "ISO 27001:2013"
+      category                     = "Regulatory Compliance"
+      description                  = "Reports compliance with ISO 27001:2013. Four members deploy the Guest Configuration prerequisites to virtual machines (a system-assigned identity and the extension), so it starts in DoNotEnforce: set enforce = true to let it deploy them."
+      effect_parameter             = null
+      allowed_effects              = []
+      default_effect               = null
+      default_parameters           = {}
+      required_parameters          = []
+      default_enforce              = false
+      identity_role_definition_ids = ["b24988ac-6180-42a0-ab88-20f7382dd24c"] # Contributor, per the Guest Configuration members' roleDefinitionIds
     }
   }
 }

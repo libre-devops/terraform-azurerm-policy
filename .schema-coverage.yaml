@@ -1,0 +1,27 @@
+# Provider arguments and blocks this module deliberately does not expose.
+#
+# `just schema-coverage` (and CI) compares every resource in the module with the provider schema and
+# fails on any argument or block the module does not set, any deprecated or removed one it still
+# sets, and a missing timeouts block. A gap left on purpose is listed here with the reason, so the
+# decision is reviewed in the pull request. path is the resource type, then the argument or block,
+# with nested blocks separated by dots. An entry that no longer matches a gap fails the check too.
+
+exclusions:
+  - path: azurerm_policy_set_definition.management_group_id
+    reason: >-
+      Deprecated in azurerm 4.x. An initiative with a management_group_id is created with
+      azurerm_management_group_policy_set_definition instead, which the module routes to.
+  - path: azurerm_role_assignment.condition
+    reason: >-
+      The grant gives a policy assignment's identity exactly the roles its Modify or
+      DeployIfNotExists definition lists. A condition would narrow it below what remediation needs.
+  - path: azurerm_role_assignment.condition_version
+    reason: No condition is set, so it has no version.
+  - path: azurerm_role_assignment.delegated_managed_identity_resource_id
+    reason: Only for cross-tenant (Lighthouse) delegation; the identity is in the assignment's own tenant.
+  - path: azurerm_role_assignment.name
+    reason: Azure generates the role assignment's GUID name; nothing refers to it by name.
+  - path: azurerm_role_assignment.role_definition_name
+    reason: >-
+      The role comes from the policy definition's roleDefinitionIds, as an id. A name would differ
+      between clouds and could be shadowed by a custom role of the same name.

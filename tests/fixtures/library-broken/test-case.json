@@ -1,0 +1,4 @@
+{
+  "resource": { "type": "Microsoft.Storage/storageAccounts" },
+  "expect": "deny"
+}

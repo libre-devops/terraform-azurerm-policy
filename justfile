@@ -35,6 +35,7 @@ fmt:
 
 # Offline quality gates for the module and its examples: format check, validate, tflint, trivy.
 # (Conftest naming checks need a plan, so they run in plan/apply/e2e, not here.)
+[extension(".ps1")]
 validate:
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
@@ -45,7 +46,7 @@ validate:
     foreach ($path in @('.', 'examples/minimal', 'examples/complete')) {
         Write-Host "== $path =="
         Invoke-LdoTerraformFmtCheck -CodePath $path
-        terraform -chdir=$path init -backend=false -input=false | Out-Null
+        terraform "-chdir=$path" init -backend=false -input=false | Out-Null
         Invoke-LdoTerraformValidate -CodePath $path
         Invoke-LdoTfLint -CodePath $path
         Invoke-LdoTrivy -CodePath $path
@@ -54,6 +55,7 @@ validate:
 
 # Trivy config scan over the module and its examples (no init or cloud needed). Gates on
 # HIGH,CRITICAL like the action; a subset of `validate` for when you only want the security scan.
+[extension(".ps1")]
 scan:
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
@@ -68,6 +70,7 @@ scan:
     Show-LdoFindingsSummary
 
 # Run PSScriptAnalyzer over the repo's PowerShell scripts using the repo settings. Fails on Error.
+[extension(".ps1")]
 pwsh-analyze:
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
@@ -86,6 +89,15 @@ pwsh-analyze:
 test:
     terraform init -backend=false -input=false | Out-Null
     terraform test
+
+# Check the module sets every argument and block of the provider resources it manages, against the
+# provider schema Terraform installs. Deliberate gaps go in .schema-coverage.yaml with a reason.
+# Needs uv (https://docs.astral.sh/uv/).
+schema-coverage:
+    terraform init -backend=false -input=false | Out-Null
+    New-Item -ItemType Directory -Force .ldo | Out-Null
+    terraform providers schema -json > .ldo/schema.json
+    uv run --quiet --no-project --with python-hcl2==8.2.0 --with pyyaml==6.0.3 python -I schema_coverage.py .ldo/schema.json .
 
 # Sort variables/outputs, format, and regenerate the README from HEADER.md.
 docs:
@@ -106,6 +118,7 @@ destroy stack="complete":
 # Apply an example then always destroy it in the same run (destroy even if apply fails), so
 # nothing is left running to incur Azure cost. Mirrors the CI self-test. Defaults to the minimal
 # example. Example: just e2e complete
+[extension(".ps1")]
 e2e stack="minimal":
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
@@ -184,6 +197,7 @@ e2e stack="minimal":
 
 # Internal: run one Terraform operation against the remote backend with the storage firewall
 # opened for this machine and always closed again afterwards, mirroring the action's engine.
+[extension(".ps1")]
 _run op stack ws:
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest

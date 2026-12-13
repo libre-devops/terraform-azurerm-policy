@@ -580,3 +580,336 @@ run "branding_can_be_null" {
     error_message = "No contact sentence should be appended without an email."
   }
 }
+
+# ---------- 5.0.0: the policy library ----------
+
+# Every JSON file under the library folder is created with no map entry. A member addressed by an id
+# from another management group resolves to the library definition of that name, a built-in keeps its
+# id and its pinned version, an unknown custom id passes through, and the metadata Azure stamps itself
+# is dropped from an exported file.
+run "library_loads_definitions_and_initiatives" {
+  command = apply
+
+  variables {
+    policy_library_path = "./tests/fixtures/library"
+    policy_assignments = {
+      network = {
+        set_definition_key = "network-guardrails"
+        parameters         = { effect = "Deny" }
+      }
+    }
+  }
+
+  assert {
+    condition     = toset(keys(azurerm_policy_definition.this)) == toset(["deny-basic-public-ip", "audit-untagged-resource-groups"])
+    error_message = "Both library definitions should be created, keyed by their name property."
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["deny-basic-public-ip"].mode == "Indexed" && jsondecode(azurerm_policy_definition.this["deny-basic-public-ip"].parameters).effect.defaultValue == "Deny"
+    error_message = "A library definition should keep its mode and parameters."
+  }
+
+  assert {
+    condition     = jsondecode(azurerm_policy_definition.this["audit-untagged-resource-groups"].metadata) == { category = "Tags" }
+    error_message = "createdBy, createdOn, updatedBy and updatedOn should be dropped from an exported definition's metadata."
+  }
+
+  assert {
+    condition     = [for r in azurerm_policy_set_definition.this["network-guardrails"].policy_definition_reference : r.reference_id] == ["nic-no-public-ip", "deny-basic-public-ip", "external"]
+    error_message = "The library initiative should keep its members in order."
+  }
+
+  assert {
+    condition     = azurerm_policy_set_definition.this["network-guardrails"].policy_definition_reference[0].policy_definition_id == "/providers/Microsoft.Authorization/policyDefinitions/83a86a26-fd1f-447c-b59d-e51f44264114" && azurerm_policy_set_definition.this["network-guardrails"].policy_definition_reference[0].version == "1.*.*"
+    error_message = "A built-in member should keep its id and its definitionVersion."
+  }
+
+  assert {
+    condition     = azurerm_policy_set_definition.this["network-guardrails"].policy_definition_reference[1].policy_definition_id == azurerm_policy_definition.this["deny-basic-public-ip"].id
+    error_message = "A member whose id ends in a library definition's name should point at that definition."
+  }
+
+  assert {
+    condition     = azurerm_policy_set_definition.this["network-guardrails"].policy_definition_reference[2].policy_definition_id == "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/defined-elsewhere"
+    error_message = "A member naming no definition of this module call should keep its id as written."
+  }
+
+  assert {
+    condition     = [for g in azurerm_policy_set_definition.this["network-guardrails"].policy_definition_group : g.name] == ["network"] && azurerm_policy_set_definition.this["network-guardrails"].policy_definition_reference[1].policy_group_names == toset(["network"])
+    error_message = "Groups and group names should carry over."
+  }
+
+  assert {
+    condition     = azurerm_subscription_policy_assignment.this["custom|network"].policy_definition_id == azurerm_policy_set_definition.this["network-guardrails"].id
+    error_message = "set_definition_key should reach a library initiative."
+  }
+
+  assert {
+    condition     = output.policy_library.definitions["audit-untagged-resource-groups"] == "definitions/exported/portal-export.json" && output.policy_library.initiatives["network-guardrails"] == "initiatives/network-guardrails.json"
+    error_message = "The policy_library output should list each key with the file it came from."
+  }
+}
+
+# definition_management_group_id puts the library at a management group, so the initiative moves to
+# the management group resource.
+run "library_at_management_group" {
+  command = plan
+
+  variables {
+    policy_library_path            = "./tests/fixtures/library"
+    policy_library_name_suffix     = "-dev"
+    definition_management_group_id = "/providers/Microsoft.Management/managementGroups/platform"
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["deny-basic-public-ip"].name == "deny-basic-public-ip-dev" && azurerm_management_group_policy_set_definition.this["network-guardrails"].name == "network-guardrails-dev"
+    error_message = "policy_library_name_suffix should reach the Azure names, the keys staying the file names."
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["deny-basic-public-ip"].management_group_id == "/providers/Microsoft.Management/managementGroups/platform"
+    error_message = "Library definitions should be created at definition_management_group_id."
+  }
+
+  assert {
+    condition     = length(azurerm_policy_set_definition.this) == 0 && length(azurerm_management_group_policy_set_definition.this) == 1
+    error_message = "A library initiative at a management group should use the management group resource."
+  }
+}
+
+# The guard names files that are not JSON, not a definition or initiative, or share a name, before
+# anything is created. A member with no definition of its own is not reached: the guard fails first.
+run "library_rejects_broken_files" {
+  command = plan
+
+  variables {
+    policy_library_path = "./tests/fixtures/library-broken"
+  }
+
+  expect_failures = [terraform_data.library_guard]
+}
+
+run "library_rejects_a_folder_without_json" {
+  command = plan
+
+  variables {
+    policy_library_path = "./tests/fixtures/library-empty"
+    baseline_policies   = { storage_secure_transfer = {} }
+  }
+
+  expect_failures = [terraform_data.library_guard]
+}
+
+run "library_names_cannot_collide" {
+  command = plan
+
+  variables {
+    policy_library_path = "./tests/fixtures/library"
+    policy_definitions = {
+      deny-basic-public-ip = {
+        display_name = "Same key as a library file"
+        policy_rule  = { if = { field = "type", equals = "Microsoft.Network/publicIPAddresses" }, then = { effect = "audit" } }
+      }
+    }
+  }
+
+  expect_failures = [terraform_data.library_guard]
+}
+
+# ---------- 5.0.0: unknown attributes fail ----------
+
+# A misspelt attribute used to be ignored without a word; now each input names it, nested ones too.
+run "rejects_unknown_attributes" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    baseline_policies = {
+      storage_secure_transfer = { enforced = false }
+    }
+    policy_set_definitions = {
+      set = {
+        display_name = "Set"
+        policy_definition_references = [
+          { policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/83a86a26-fd1f-447c-b59d-e51f44264114", parameters = {} },
+        ]
+      }
+    }
+    policy_assignments = {
+      modify = {
+        policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/cd3aa116-8754-49c9-a813-ad46512ece54"
+        identity             = { type = "UserAssigned", identity_id = "/subscriptions/x" }
+      }
+    }
+    nsg_guardrails = { efect = "Deny" }
+  }
+
+  expect_failures = [var.baseline_policies, var.policy_set_definitions, var.policy_assignments, var.nsg_guardrails]
+}
+
+# ---------- 5.0.0: catalogue ----------
+
+run "rejects_retired_activity_log_profile" {
+  command = plan
+
+  variables {
+    baseline_policies = { activity_log_profile = {} }
+  }
+
+  expect_failures = [azurerm_subscription_policy_assignment.this]
+}
+
+# The Activity Log entry deploys a diagnostic setting, so it needs a workspace, an identity and both
+# monitoring roles.
+run "activity_log_to_workspace" {
+  command = apply
+
+  variables {
+    location = "uksouth"
+    baseline_policies = {
+      activity_log_to_workspace = {
+        parameters = { logAnalytics = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logs/providers/Microsoft.OperationalInsights/workspaces/law-platform" }
+      }
+    }
+  }
+
+  assert {
+    condition     = jsondecode(azurerm_subscription_policy_assignment.this["baseline|activity_log_to_workspace"].parameters).effect.value == "DeployIfNotExists"
+    error_message = "The Activity Log entry should deploy by default."
+  }
+
+  assert {
+    condition     = toset([for k, r in azurerm_role_assignment.policy_identity : r.role_definition_id]) == toset(["/providers/Microsoft.Authorization/roleDefinitions/749f88d5-cbae-40b8-bcfc-e573ddc772fa", "/providers/Microsoft.Authorization/roleDefinitions/92aaf0da-9dab-42b6-94a3-d43ce8d16293"])
+    error_message = "The identity should get Monitoring Contributor and Log Analytics Contributor."
+  }
+}
+
+# Compliance packs: the audit-only ones carry no identity; UK OFFICIAL deploys Guest Configuration
+# prerequisites, so it has an identity with Contributor and starts in DoNotEnforce.
+run "compliance_packs" {
+  command = apply
+
+  variables {
+    location = "uksouth"
+    baseline_policies = {
+      cis_azure_3_0_0    = {}
+      ncsc_caf_3_2       = {}
+      uk_official_uk_nhs = {}
+    }
+  }
+
+  expect_failures = [check.unenforced_assignments_are_visible]
+
+  assert {
+    condition     = length(azurerm_subscription_policy_assignment.this["baseline|cis_azure_3_0_0"].identity) == 0 && azurerm_subscription_policy_assignment.this["baseline|cis_azure_3_0_0"].enforce
+    error_message = "An audit-only pack should be enforced and carry no identity."
+  }
+
+  assert {
+    condition     = !azurerm_subscription_policy_assignment.this["baseline|uk_official_uk_nhs"].enforce && azurerm_subscription_policy_assignment.this["baseline|uk_official_uk_nhs"].identity[0].type == "SystemAssigned"
+    error_message = "UK OFFICIAL should start in DoNotEnforce with a system-assigned identity."
+  }
+
+  assert {
+    condition     = keys(azurerm_role_assignment.policy_identity) == ["baseline|uk_official_uk_nhs|b24988ac-6180-42a0-ab88-20f7382dd24c"]
+    error_message = "Only UK OFFICIAL's identity should be granted Contributor."
+  }
+}
+
+# ---------- 5.0.0: the rest ----------
+
+# Guardrail packs follow definition_management_group_id, and timeouts reach every resource.
+run "packs_at_management_group_with_timeouts" {
+  command = plan
+
+  variables {
+    definition_management_group_id = "/providers/Microsoft.Management/managementGroups/platform"
+    nsg_guardrails                 = {}
+    timeouts                       = { create = "45m" }
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["nsg-permissive-inbound-rule"].management_group_id == "/providers/Microsoft.Management/managementGroups/platform"
+    error_message = "A guardrail pack's definition should be created at definition_management_group_id."
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["nsg-permissive-inbound-rule"].timeouts.create == "45m"
+    error_message = "The timeouts should reach the resources."
+  }
+}
+
+run "rejects_a_malformed_management_group_id" {
+  command = plan
+
+  variables {
+    definition_management_group_id = "platform"
+    nsg_guardrails                 = {}
+  }
+
+  expect_failures = [var.definition_management_group_id]
+}
+
+# An override can target chosen members of an initiative by reference id.
+run "override_selector_kind" {
+  command = plan
+
+  variables {
+    policy_assignments = {
+      mcsb = {
+        policy_definition_id = "/providers/Microsoft.Authorization/policySetDefinitions/1f3afdf9-d0c9-4c3d-847f-89da613e70a8"
+        overrides = [{
+          value     = "Disabled"
+          selectors = [{ kind = "policyDefinitionReferenceId", in = ["identityEnableMFAForWritePermissionsMonitoring"] }]
+        }]
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_subscription_policy_assignment.this["custom|mcsb"].overrides[0].selectors[0].kind == "policyDefinitionReferenceId"
+    error_message = "An override selector's kind should reach the assignment."
+  }
+}
+
+# The complete example's own library loads, and its initiative's library member resolves.
+run "example_library_loads" {
+  command = apply
+
+  variables {
+    policy_library_path = "./examples/complete/library"
+  }
+
+  assert {
+    condition     = azurerm_policy_set_definition.this["tagging"].policy_definition_reference[1].policy_definition_id == azurerm_policy_definition.this["tag-value-allowed"].id
+    error_message = "The example initiative's placeholder member should resolve to the library definition."
+  }
+}
+
+# The two deploying initiatives: diagnostics takes the effect and a workspace, and both carry an
+# identity granted the roles their members list.
+run "deploy_initiatives" {
+  command = apply
+
+  variables {
+    location = "uksouth"
+    baseline_policies = {
+      diagnostics_to_workspace = {
+        effect     = "AuditIfNotExists"
+        parameters = { logAnalytics = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-logs/providers/Microsoft.OperationalInsights/workspaces/law-platform" }
+      }
+      defender_plans = {}
+    }
+  }
+
+  assert {
+    condition     = jsondecode(azurerm_subscription_policy_assignment.this["baseline|diagnostics_to_workspace"].parameters).effect.value == "AuditIfNotExists"
+    error_message = "The diagnostics initiative should take the effect override."
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.policy_identity) == 3
+    error_message = "Log Analytics Contributor for diagnostics, and both Defender roles, should be granted."
+  }
+}

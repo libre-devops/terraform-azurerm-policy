@@ -38,6 +38,30 @@ DESC
     condition     = can({ for k, v in var.baseline_policies : k => v })
     error_message = "baseline_policies must be a map of objects keyed by catalog key."
   }
+
+  validation {
+    condition     = length(flatten([for k, v in var.baseline_policies : [for a in sort(setsubtract(keys(v), local.known_attributes.baseline_policies)) : "${k}.${a}"]])) == 0
+    error_message = "baseline_policies sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", flatten([for k, v in var.baseline_policies : [for a in sort(setsubtract(keys(v), local.known_attributes.baseline_policies)) : "${k}.${a}"]]))}. Known attributes: ${join(", ", local.known_attribute_help.baseline_policies)}."
+  }
+}
+
+variable "definition_management_group_id" {
+  description = <<DESC
+Management group id (/providers/Microsoft.Management/managementGroups/<name>) where the
+module-authored definitions and initiatives are created: everything from policy_library_path, and the
+NSP, resource group lock, RBAC and NSG guardrail packs. Null (the default) creates them in the
+provider's subscription. Set it when those are assigned at a management group, because a definition
+must live at or above every scope it is assigned to. policy_definitions and policy_set_definitions
+entries keep their own management_group_id.
+DESC
+
+  type    = string
+  default = null
+
+  validation {
+    condition     = var.definition_management_group_id == null || can(regex("^/providers/[Mm]icrosoft\\.[Mm]anagement/managementGroups/[^/]+$", coalesce(var.definition_management_group_id, "-")))
+    error_message = "definition_management_group_id must be a management group id: /providers/Microsoft.Management/managementGroups/<name>."
+  }
 }
 
 variable "location" {
@@ -70,8 +94,9 @@ attributes per entry:
 - identity ({ type = SystemAssigned | UserAssigned, identity_ids }) with location for Modify /
   DeployIfNotExists policies; identity_role_definition_ids (list of role definition GUIDs, from the
   policy definition's roleDefinitionIds) grants the identity those roles at the assignment scope.
-- overrides (list of { value, selectors = [{ in, not_in }] }) and resource_selectors (list of
-  { name, selectors = [{ kind, in, not_in }] }).
+- overrides (list of { value, selectors = [{ kind, in, not_in }] }, kind being
+  policyDefinitionReferenceId to override chosen members of an initiative) and resource_selectors
+  (list of { name, selectors = [{ kind, in, not_in }] }).
 DESC
 
   type    = any
@@ -80,6 +105,23 @@ DESC
   validation {
     condition     = can({ for k, v in var.policy_assignments : k => v })
     error_message = "policy_assignments must be a map of objects keyed by assignment name."
+  }
+
+  validation {
+    condition = length(concat(
+      flatten([for k, v in var.policy_assignments : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_assignments)) : "${k}.${a}"]]),
+      flatten([for k, v in var.policy_assignments : [for name, identity in v : [for a in sort(setsubtract(keys(identity), local.known_attributes.identity)) : "${k}.identity.${a}"] if name == "identity" && identity != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.non_compliance_messages)) : "${k}.non_compliance_messages[${i}].${a}"]] if name == "non_compliance_messages" && items != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.overrides)) : "${k}.overrides[${i}].${a}"]] if name == "overrides" && items != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.resource_selectors)) : "${k}.resource_selectors[${i}].${a}"]] if name == "resource_selectors" && items != null]]),
+    )) == 0
+    error_message = "policy_assignments sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", concat(
+      flatten([for k, v in var.policy_assignments : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_assignments)) : "${k}.${a}"]]),
+      flatten([for k, v in var.policy_assignments : [for name, identity in v : [for a in sort(setsubtract(keys(identity), local.known_attributes.identity)) : "${k}.identity.${a}"] if name == "identity" && identity != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.non_compliance_messages)) : "${k}.non_compliance_messages[${i}].${a}"]] if name == "non_compliance_messages" && items != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.overrides)) : "${k}.overrides[${i}].${a}"]] if name == "overrides" && items != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.resource_selectors)) : "${k}.resource_selectors[${i}].${a}"]] if name == "resource_selectors" && items != null]]),
+    ))}. Known attributes: ${join(", ", local.known_attribute_help.policy_assignments)}."
   }
 }
 
@@ -103,6 +145,11 @@ DESC
     condition     = can({ for k, v in var.policy_definitions : k => v })
     error_message = "policy_definitions must be a map of objects keyed by definition name."
   }
+
+  validation {
+    condition     = length(flatten([for k, v in var.policy_definitions : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_definitions)) : "${k}.${a}"]])) == 0
+    error_message = "policy_definitions sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", flatten([for k, v in var.policy_definitions : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_definitions)) : "${k}.${a}"]]))}. Known attributes: ${join(", ", local.known_attribute_help.policy_definitions)}."
+  }
 }
 
 variable "policy_exemptions" {
@@ -125,6 +172,39 @@ DESC
     condition     = can({ for k, v in var.policy_exemptions : k => v })
     error_message = "policy_exemptions must be a map of objects keyed by exemption name."
   }
+
+  validation {
+    condition     = length(flatten([for k, v in var.policy_exemptions : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_exemptions)) : "${k}.${a}"]])) == 0
+    error_message = "policy_exemptions sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", flatten([for k, v in var.policy_exemptions : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_exemptions)) : "${k}.${a}"]]))}. Known attributes: ${join(", ", local.known_attribute_help.policy_exemptions)}."
+  }
+}
+
+variable "policy_library_name_suffix" {
+  description = "Appended to the Azure name of everything loaded from policy_library_path (the key, which assignments use, stays the file's name). Custom definitions are unique per subscription or management group, so set it when several module calls load the same library into one."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "policy_library_path" {
+  description = <<DESC
+A folder of policy definition and initiative files, each in the JSON Azure itself uses: what the
+portal exports, what az policy definition show prints, and the Azure Landing Zones library's shape
+({ "name": ..., "properties": { ... } }). Every .json file below the folder, subfolders included, is
+created with no map entry: a file whose properties hold a policyRule is a definition, one whose
+properties hold policyDefinitions is an initiative, and anything else fails the plan naming the file.
+
+The key is the file's name property, or the file name less .json when it has none, and assignments
+reference it with definition_key or set_definition_key like any other. An initiative member whose
+policyDefinitionId ends in the name of a custom definition this module call creates (from the
+library, policy_definitions or a guardrail pack) is pointed at that definition whatever scope the id
+names, so a file exported from another management group or tenant loads unchanged. Built-in ids and
+anything else pass through as written. The library is created at definition_management_group_id.
+Typically "$${path.root}/policies".
+DESC
+
+  type    = string
+  default = null
 }
 
 variable "policy_set_definitions" {
@@ -135,7 +215,8 @@ Custom initiatives (policy set definitions), keyed by set name. Attributes per e
 - policy_definition_references (list, required): each reference sets exactly one of
   policy_definition_id (full id, built-in or external) or definition_key (a key of policy_definitions
   in this module call, resolved for you), plus optional parameter_values (HCL object or JSON string),
-  reference_id, and policy_group_names.
+  reference_id, policy_group_names, and version (the member definition's version, such as 1.*.*, for a
+  built-in that has versions).
 - policy_definition_groups (list): name (required), display_name, category, description,
   additional_metadata_resource_id.
 - parameters / metadata: HCL object or JSON string.
@@ -148,6 +229,19 @@ DESC
   validation {
     condition     = can({ for k, v in var.policy_set_definitions : k => v })
     error_message = "policy_set_definitions must be a map of objects keyed by set name."
+  }
+
+  validation {
+    condition = length(concat(
+      flatten([for k, v in var.policy_set_definitions : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_set_definitions)) : "${k}.${a}"]]),
+      flatten([for k, v in var.policy_set_definitions : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.policy_definition_references)) : "${k}.policy_definition_references[${i}].${a}"]] if name == "policy_definition_references" && items != null]]),
+      flatten([for k, v in var.policy_set_definitions : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.policy_definition_groups)) : "${k}.policy_definition_groups[${i}].${a}"]] if name == "policy_definition_groups" && items != null]]),
+    )) == 0
+    error_message = "policy_set_definitions sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", concat(
+      flatten([for k, v in var.policy_set_definitions : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_set_definitions)) : "${k}.${a}"]]),
+      flatten([for k, v in var.policy_set_definitions : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.policy_definition_references)) : "${k}.policy_definition_references[${i}].${a}"]] if name == "policy_definition_references" && items != null]]),
+      flatten([for k, v in var.policy_set_definitions : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.policy_definition_groups)) : "${k}.policy_definition_groups[${i}].${a}"]] if name == "policy_definition_groups" && items != null]]),
+    ))}. Known attributes: ${join(", ", local.known_attribute_help.policy_set_definitions)}."
   }
 }
 
@@ -179,4 +273,15 @@ DESC
     condition     = var.scope_type == null || contains(["management_group", "subscription", "resource_group", "resource"], coalesce(var.scope_type, "subscription"))
     error_message = "scope_type must be management_group, subscription, resource_group, or resource."
   }
+}
+
+variable "timeouts" {
+  description = "Timeouts for every resource's create, read, update and delete, as Go durations such as 30m. Unset keys use the provider's defaults (role assignments take no update timeout)."
+  type = object({
+    create = optional(string)
+    delete = optional(string)
+    read   = optional(string)
+    update = optional(string)
+  })
+  default = {}
 }

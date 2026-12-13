@@ -1,0 +1,28 @@
+{
+  "name": "deny-basic-public-ip",
+  "properties": {
+    "displayName": "Public IP addresses should use the Standard SKU",
+    "description": "Test fixture: a definition in the shape az policy definition show prints.",
+    "mode": "Indexed",
+    "metadata": {
+      "category": "Network",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "allowedValues": ["Audit", "Deny", "Disabled"],
+        "defaultValue": "Deny"
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          { "field": "type", "equals": "Microsoft.Network/publicIPAddresses" },
+          { "field": "Microsoft.Network/publicIPAddresses/sku.name", "equals": "Basic" }
+        ]
+      },
+      "then": { "effect": "[parameters('effect')]" }
+    }
+  }
+}

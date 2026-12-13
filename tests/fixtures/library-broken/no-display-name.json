@@ -1,0 +1,5 @@
+{
+  "properties": {
+    "policyRule": { "if": { "field": "type", "equals": "Microsoft.Network/networkInterfaces" }, "then": { "effect": "audit" } }
+  }
+}

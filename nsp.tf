@@ -28,6 +28,11 @@ DESC
 
   type    = any
   default = null
+
+  validation {
+    condition     = length((var.nsp_guardrails == null ? [] : sort(setsubtract(keys(var.nsp_guardrails), local.known_attributes.nsp_guardrails)))) == 0
+    error_message = "nsp_guardrails sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", (var.nsp_guardrails == null ? [] : sort(setsubtract(keys(var.nsp_guardrails), local.known_attributes.nsp_guardrails))))}. Known attributes: ${join(", ", local.known_attribute_help.nsp_guardrails)}."
+  }
 }
 
 locals {
@@ -90,7 +95,7 @@ locals {
       policy_rule         = file("${path.module}/policies/nsp-association-access-mode.json")
       parameters          = local.nsp_effect_parameter_def
       metadata            = { category = "Network", version = "1.0.0" }
-      management_group_id = null
+      management_group_id = var.definition_management_group_id
     }
     "nsp-storage-perimeter-membership" = {
       name                = "nsp-storage-perimeter-membership${local.nsp_suffix}"
@@ -100,7 +105,7 @@ locals {
       policy_rule         = file("${path.module}/policies/nsp-storage-perimeter-membership.json")
       parameters          = local.nsp_membership_parameter_defs
       metadata            = { category = "Network", version = "1.0.0" }
-      management_group_id = null
+      management_group_id = var.definition_management_group_id
     }
     "nsp-keyvault-perimeter-membership" = {
       name                = "nsp-keyvault-perimeter-membership${local.nsp_suffix}"
@@ -110,7 +115,7 @@ locals {
       policy_rule         = file("${path.module}/policies/nsp-keyvault-perimeter-membership.json")
       parameters          = local.nsp_membership_parameter_defs
       metadata            = { category = "Network", version = "1.0.0" }
-      management_group_id = null
+      management_group_id = var.definition_management_group_id
     }
   }
 
