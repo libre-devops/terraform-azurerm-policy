@@ -191,12 +191,14 @@ initiatives,
 `definition_management_group_id` (the guardrail packs' definitions still go to the subscription
 unless it is set), `timeouts`, `version` on initiative members, and `kind` on override selectors.
 
+5.0.0 and 5.1.0 still required azurerm 4; 5.2.0 is the first release to require azurerm 5.
+
 ## Usage
 
 ```hcl
 module "policy" {
   source  = "libre-devops/policy/azurerm"
-  version = "~> 5.0"
+  version = "~> 5.2"
 
   scope_id = "/subscriptions/00000000-0000-0000-0000-000000000000"
 

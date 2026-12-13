@@ -191,12 +191,14 @@ initiatives,
 `definition_management_group_id` (the guardrail packs' definitions still go to the subscription
 unless it is set), `timeouts`, `version` on initiative members, and `kind` on override selectors.
 
+5.0.0 and 5.1.0 still required azurerm 4; 5.2.0 is the first release to require azurerm 5.
+
 ## Usage
 
 ```hcl
 module "policy" {
   source  = "libre-devops/policy/azurerm"
-  version = "~> 5.0"
+  version = "~> 5.2"
 
   scope_id = "/subscriptions/00000000-0000-0000-0000-000000000000"
 
@@ -308,14 +310,14 @@ The Requirements, Providers, Inputs, Outputs, and Resources below are generated 
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
-| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 4.0.0, < 5.0.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.17.0, < 2.0.0 |
+| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 4.0.0, < 5.0.0 |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 5.0.0, < 6.0.0 |
 | <a name="provider_terraform"></a> [terraform](#provider\_terraform) | n/a |
 
 ## Modules
@@ -383,6 +385,6 @@ No modules.
 | <a name="output_policy_exemptions"></a> [policy\_exemptions](#output\_policy\_exemptions) | All exemptions across the four scope types, keyed by input key: id, name, category, and the exempted assignment id. |
 | <a name="output_policy_library"></a> [policy\_library](#output\_policy\_library) | What policy\_library\_path loaded: each definition and initiative key (usable as definition\_key or set\_definition\_key) and the file it came from, relative to the library folder. |
 | <a name="output_policy_set_definition_ids"></a> [policy\_set\_definition\_ids](#output\_policy\_set\_definition\_ids) | Map of custom initiative key to set definition id. |
-| <a name="output_policy_set_definitions"></a> [policy\_set\_definitions](#output\_policy\_set\_definitions) | The custom initiatives (subscription and management-group scoped), keyed by input key. Curated projection (a full-object output would touch the classic resource's deprecated management\_group\_id attribute). |
+| <a name="output_policy_set_definitions"></a> [policy\_set\_definitions](#output\_policy\_set\_definitions) | The custom initiatives (subscription and management-group scoped), keyed by input key. Curated projection, the same shape at either scope. |
 | <a name="output_remediation_ids"></a> [remediation\_ids](#output\_remediation\_ids) | Map of "<assignment key>\|<remediation key>" to the id of each remediation task a policy\_assignments entry's remediations made, at whichever scope it runs. |
 <!-- END_TF_DOCS -->

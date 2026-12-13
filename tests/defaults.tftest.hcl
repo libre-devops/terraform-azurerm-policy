@@ -4,7 +4,8 @@
 
 # Mocked computed ids must LOOK like real ARM ids: the provider parses referenced ids (a set
 # definition validates its member definition ids, an exemption parses its assignment id), so the
-# default random-string mocks would fail that parsing.
+# default random-string mocks would fail that parsing. Likewise an assignment identity's principal_id
+# must be a GUID, since azurerm 5 checks the role assignment's principal_id is one.
 mock_provider "azurerm" {
   mock_resource "azurerm_policy_definition" {
     defaults = {
@@ -23,17 +24,25 @@ mock_provider "azurerm" {
   }
   mock_resource "azurerm_subscription_policy_assignment" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/policyAssignments/mock-assignment"
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/policyAssignments/mock-assignment"
+      identity = { principal_id = "11111111-1111-1111-1111-111111111111", tenant_id = "00000000-0000-0000-0000-000000000000" }
     }
   }
   mock_resource "azurerm_resource_group_policy_assignment" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-mock/providers/Microsoft.Authorization/policyAssignments/mock-assignment"
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-mock/providers/Microsoft.Authorization/policyAssignments/mock-assignment"
+      identity = { principal_id = "11111111-1111-1111-1111-111111111111", tenant_id = "00000000-0000-0000-0000-000000000000" }
     }
   }
   mock_resource "azurerm_management_group_policy_assignment" {
     defaults = {
-      id = "/providers/Microsoft.Management/managementGroups/mock-mg/providers/Microsoft.Authorization/policyAssignments/mock-assignment"
+      id       = "/providers/Microsoft.Management/managementGroups/mock-mg/providers/Microsoft.Authorization/policyAssignments/mock-assignment"
+      identity = { principal_id = "11111111-1111-1111-1111-111111111111", tenant_id = "00000000-0000-0000-0000-000000000000" }
+    }
+  }
+  mock_resource "azurerm_resource_policy_assignment" {
+    defaults = {
+      identity = { principal_id = "11111111-1111-1111-1111-111111111111", tenant_id = "00000000-0000-0000-0000-000000000000" }
     }
   }
 }

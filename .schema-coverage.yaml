@@ -7,10 +7,6 @@
 # with nested blocks separated by dots. An entry that no longer matches a gap fails the check too.
 
 exclusions:
-  - path: azurerm_policy_set_definition.management_group_id
-    reason: >-
-      Deprecated in azurerm 4.x. An initiative with a management_group_id is created with
-      azurerm_management_group_policy_set_definition instead, which the module routes to.
   - path: azurerm_role_assignment.condition
     reason: >-
       The grant gives a policy assignment's identity exactly the roles its Modify or

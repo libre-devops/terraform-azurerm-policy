@@ -31,7 +31,7 @@ resource "azurerm_policy_definition" "this" {
 
 # Custom initiatives. References resolve either a literal policy id (built-in or external) or a key of
 # the custom definitions above. Subscription-scope sets use the classic resource; management-group
-# sets use the dedicated resource (the classic management_group_id argument is deprecated in 4.x).
+# sets use the dedicated resource (azurerm 5 removed the classic resource's management_group_id).
 resource "azurerm_policy_set_definition" "this" {
   for_each = local.sets_sub
 

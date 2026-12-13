@@ -87,7 +87,7 @@ output "policy_set_definition_ids" {
 }
 
 output "policy_set_definitions" {
-  description = "The custom initiatives (subscription and management-group scoped), keyed by input key. Curated projection (a full-object output would touch the classic resource's deprecated management_group_id attribute)."
+  description = "The custom initiatives (subscription and management-group scoped), keyed by input key. Curated projection, the same shape at either scope."
   value = merge(
     { for k, s in azurerm_policy_set_definition.this : k => { id = s.id, name = s.name, display_name = s.display_name, description = s.description, metadata = s.metadata, policy_definition_reference = s.policy_definition_reference } },
     { for k, s in azurerm_management_group_policy_set_definition.this : k => { id = s.id, name = s.name, display_name = s.display_name, description = s.description, metadata = s.metadata, policy_definition_reference = s.policy_definition_reference } },
