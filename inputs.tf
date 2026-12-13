@@ -36,13 +36,17 @@ locals {
     policy_assignments = [
       "definition_key", "description", "display_name", "enforce", "identity",
       "identity_role_definition_ids", "location", "metadata", "name", "non_compliance_messages",
-      "not_scopes", "overrides", "parameters", "policy_definition_id", "resource_selectors", "scope_id",
-      "scope_type", "set_definition_key",
+      "not_scopes", "overrides", "parameters", "policy_definition_id", "remediations",
+      "resource_selectors", "scope_id", "scope_type", "set_definition_key",
     ]
     identity                = ["identity_ids", "type"]
     non_compliance_messages = ["content", "policy_definition_reference_id"]
     overrides               = ["selectors", "value"]
-    resource_selectors      = ["name", "selectors"]
+    remediations = [
+      "failure_percentage", "location_filters", "name", "parallel_deployments",
+      "policy_definition_reference_id", "resource_count", "resource_discovery_mode",
+    ]
+    resource_selectors = ["name", "selectors"]
     policy_exemptions = [
       "assignment_key", "baseline_key", "description", "display_name", "exemption_category",
       "expires_on", "metadata", "name", "policy_assignment_id", "policy_definition_reference_ids",
@@ -73,6 +77,7 @@ locals {
       [for a in local.known_attributes.identity : "identity.${a}"],
       [for a in local.known_attributes.non_compliance_messages : "non_compliance_messages[].${a}"],
       [for a in local.known_attributes.overrides : "overrides[].${a}"],
+      [for a in local.known_attributes.remediations : "remediations.KEY.${a}"],
       [for a in local.known_attributes.resource_selectors : "resource_selectors[].${a}"],
     )
     policy_exemptions  = local.known_attributes.policy_exemptions

@@ -67,7 +67,8 @@ ceremony of a full ALZ policy estate. The layers, all in one module:
 
 Enterprise conveniences handled for you: plain parameter values are wrapped into the ARM assignment
 format; Modify / DeployIfNotExists assignments get a system-assigned identity and the module grants it
-the roles the definition requires at the assignment scope; non-compliance messages are templated;
+the roles the definition requires at the assignment scope; remediation tasks bring the resources
+already there into line (see [Remediation tasks](#remediation-tasks)); non-compliance messages are templated;
 management-group assignment names longer than Azure's 24-character cap fall back to a stable hash; and
 misconfiguration (unknown catalog key, missing required parameters, invalid effect, missing scope)
 fails the plan with a specific message.
@@ -127,6 +128,50 @@ word. Every map and guardrail input now fails the plan on an attribute it does n
 included (`policy_definition_references[0].parameters`, which should be `parameter_values`), naming
 each and listing the attributes it accepts.
 
+## Remediation tasks
+
+Azure applies a DeployIfNotExists or Modify policy by itself only to resources created or changed
+after the policy is assigned. The resources already there need a remediation task. Give a
+`policy_assignments` entry `remediations`, a map of tasks keyed by a short name, and each is created
+at the assignment's scope. Here an initiative that deploys the Microsoft Defender for Endpoint agent
+remediates two of its members:
+
+```hcl
+policy_assignments = {
+  mde = {
+    scope_id                     = "/subscriptions/00000000-0000-0000-0000-000000000000"
+    set_definition_key           = "deploy-mde"
+    parameters                   = { effect = "DeployIfNotExists" }
+    identity                     = { type = "SystemAssigned" }
+    identity_role_definition_ids = ["b24988ac-6180-42a0-ab88-20f7382dd24c"] # Contributor, as the members ask
+    remediations = {
+      windows-vms = { policy_definition_reference_id = "deploy-mde-windows-vms", resource_discovery_mode = "ReEvaluateCompliance" }
+      linux-vms   = { policy_definition_reference_id = "deploy-mde-linux-vms", resource_discovery_mode = "ReEvaluateCompliance" }
+    }
+  }
+}
+```
+
+- **The identity does the work.** The task deploys or modifies as the assignment's managed identity,
+  so the assignment needs `identity`, and `identity_role_definition_ids` with the roles the
+  definition's `roleDefinitionIds` list. The module grants them before it creates the task. A new role
+  can take some minutes to reach Azure Policy, so a task created in the same apply as its assignment
+  can fail some deployments; give it a new key to run it again.
+- **It runs once, when it is created.** Terraform keeps it as a record of that run. To run one again,
+  give it a new key or `name`, which replaces it. Removing it deletes the record, not what it deployed.
+- **What it acts on.** By default (`ExistingNonCompliant`) a task acts on what the last compliance scan
+  found, and a new assignment has not been scanned yet. At a subscription, resource group or resource,
+  `resource_discovery_mode = "ReEvaluateCompliance"` scans first. Azure does not take that setting at
+  a management group, and the plan says so: there, add the task in a later apply, once the assignment's
+  compliance results are in.
+- **An initiative needs the member.** `policy_definition_reference_id` names the member to remediate,
+  and Azure requires it for an initiative and takes none for a single definition; the plan fails on
+  either mistake.
+- **The rest is Azure's.** `location_filters`, `failure_percentage` (0 to 1), `parallel_deployments`
+  and `resource_count` pass straight through. `name` defaults to the assignment's Azure name and the
+  key, with anything but letters, digits, '.', '_' and '-' made a hyphen, and a stable hash past 64
+  characters. The `remediation_ids` output lists each task by `"<assignment key>|<remediation key>"`.
+
 ## Upgrading from 4.x
 
 5.0.0 changes no resource address, so an upgrade plans no replacements. Two things can stop a 4.x
@@ -137,6 +182,9 @@ configuration from planning:
   retired feature. Use `activity_log_to_workspace` (DeployIfNotExists, with `logAnalytics` set to the
   workspace's resource id), which sends the Activity Log through a subscription diagnostic setting.
 - An attribute the module does not read now fails the plan (see above). Fix the name it reports.
+
+5.1.0 adds [remediation tasks](#remediation-tasks), which nothing creates unless an assignment sets
+`remediations`.
 
 Everything else is new and off by default: the policy library, the compliance packs and deploying
 initiatives,

@@ -240,6 +240,22 @@ module "policy" {
       ]
     }
 
+    # A Modify built-in (Inherit a tag from the resource group if missing) with a remediation task.
+    # Azure only applies Modify by itself to resources created or changed after the assignment, so
+    # the task tags what is already in the resource group, once, when it is created. The identity is
+    # granted Contributor, the role the definition lists, before the task runs. ReEvaluateCompliance
+    # scans first, since a new assignment has no compliance results for the task to act on yet.
+    inherit-cost-centre = {
+      policy_definition_id         = "/providers/Microsoft.Authorization/policyDefinitions/ea3f2387-9b95-492a-a190-fcdc54f7b070"
+      display_name                 = "Inherit the CostCentre tag from the resource group"
+      parameters                   = { tagName = "CostCentre" }
+      identity                     = { type = "SystemAssigned" }
+      identity_role_definition_ids = ["b24988ac-6180-42a0-ab88-20f7382dd24c"]
+      remediations = {
+        existing-resources = { resource_discovery_mode = "ReEvaluateCompliance" }
+      }
+    }
+
     # A built-in assigned by literal id, exercising overrides and resource selectors: the effect is
     # overridden to Disabled, and evaluation is narrowed to UK locations.
     secure-transfer-tuned = {

@@ -37,3 +37,8 @@ output "policy_set_definition_ids" {
   description = "Map of custom initiative key to set definition id."
   value       = module.policy.policy_set_definition_ids
 }
+
+output "remediation_ids" {
+  description = "The remediation tasks, keyed \"<assignment key>|<remediation key>\"."
+  value       = module.policy.remediation_ids
+}

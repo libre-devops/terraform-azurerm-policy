@@ -67,7 +67,8 @@ ceremony of a full ALZ policy estate. The layers, all in one module:
 
 Enterprise conveniences handled for you: plain parameter values are wrapped into the ARM assignment
 format; Modify / DeployIfNotExists assignments get a system-assigned identity and the module grants it
-the roles the definition requires at the assignment scope; non-compliance messages are templated;
+the roles the definition requires at the assignment scope; remediation tasks bring the resources
+already there into line (see [Remediation tasks](#remediation-tasks)); non-compliance messages are templated;
 management-group assignment names longer than Azure's 24-character cap fall back to a stable hash; and
 misconfiguration (unknown catalog key, missing required parameters, invalid effect, missing scope)
 fails the plan with a specific message.
@@ -127,6 +128,50 @@ word. Every map and guardrail input now fails the plan on an attribute it does n
 included (`policy_definition_references[0].parameters`, which should be `parameter_values`), naming
 each and listing the attributes it accepts.
 
+## Remediation tasks
+
+Azure applies a DeployIfNotExists or Modify policy by itself only to resources created or changed
+after the policy is assigned. The resources already there need a remediation task. Give a
+`policy_assignments` entry `remediations`, a map of tasks keyed by a short name, and each is created
+at the assignment's scope. Here an initiative that deploys the Microsoft Defender for Endpoint agent
+remediates two of its members:
+
+```hcl
+policy_assignments = {
+  mde = {
+    scope_id                     = "/subscriptions/00000000-0000-0000-0000-000000000000"
+    set_definition_key           = "deploy-mde"
+    parameters                   = { effect = "DeployIfNotExists" }
+    identity                     = { type = "SystemAssigned" }
+    identity_role_definition_ids = ["b24988ac-6180-42a0-ab88-20f7382dd24c"] # Contributor, as the members ask
+    remediations = {
+      windows-vms = { policy_definition_reference_id = "deploy-mde-windows-vms", resource_discovery_mode = "ReEvaluateCompliance" }
+      linux-vms   = { policy_definition_reference_id = "deploy-mde-linux-vms", resource_discovery_mode = "ReEvaluateCompliance" }
+    }
+  }
+}
+```
+
+- **The identity does the work.** The task deploys or modifies as the assignment's managed identity,
+  so the assignment needs `identity`, and `identity_role_definition_ids` with the roles the
+  definition's `roleDefinitionIds` list. The module grants them before it creates the task. A new role
+  can take some minutes to reach Azure Policy, so a task created in the same apply as its assignment
+  can fail some deployments; give it a new key to run it again.
+- **It runs once, when it is created.** Terraform keeps it as a record of that run. To run one again,
+  give it a new key or `name`, which replaces it. Removing it deletes the record, not what it deployed.
+- **What it acts on.** By default (`ExistingNonCompliant`) a task acts on what the last compliance scan
+  found, and a new assignment has not been scanned yet. At a subscription, resource group or resource,
+  `resource_discovery_mode = "ReEvaluateCompliance"` scans first. Azure does not take that setting at
+  a management group, and the plan says so: there, add the task in a later apply, once the assignment's
+  compliance results are in.
+- **An initiative needs the member.** `policy_definition_reference_id` names the member to remediate,
+  and Azure requires it for an initiative and takes none for a single definition; the plan fails on
+  either mistake.
+- **The rest is Azure's.** `location_filters`, `failure_percentage` (0 to 1), `parallel_deployments`
+  and `resource_count` pass straight through. `name` defaults to the assignment's Azure name and the
+  key, with anything but letters, digits, '.', '_' and '-' made a hyphen, and a stable hash past 64
+  characters. The `remediation_ids` output lists each task by `"<assignment key>|<remediation key>"`.
+
 ## Upgrading from 4.x
 
 5.0.0 changes no resource address, so an upgrade plans no replacements. Two things can stop a 4.x
@@ -137,6 +182,9 @@ configuration from planning:
   retired feature. Use `activity_log_to_workspace` (DeployIfNotExists, with `logAnalytics` set to the
   workspace's resource id), which sends the Activity Log through a subscription diagnostic setting.
 - An attribute the module does not read now fails the plan (see above). Fix the name it reports.
+
+5.1.0 adds [remediation tasks](#remediation-tasks), which nothing creates unless an assignment sets
+`remediations`.
 
 Everything else is new and off by default: the policy library, the compliance packs and deploying
 initiatives,
@@ -280,16 +328,20 @@ No modules.
 | ---- | ---- |
 | [azurerm_management_group_policy_assignment.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/management_group_policy_assignment) | resource |
 | [azurerm_management_group_policy_exemption.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/management_group_policy_exemption) | resource |
+| [azurerm_management_group_policy_remediation.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/management_group_policy_remediation) | resource |
 | [azurerm_management_group_policy_set_definition.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/management_group_policy_set_definition) | resource |
 | [azurerm_policy_definition.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/policy_definition) | resource |
 | [azurerm_policy_set_definition.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/policy_set_definition) | resource |
 | [azurerm_resource_group_policy_assignment.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/resource_group_policy_assignment) | resource |
 | [azurerm_resource_group_policy_exemption.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/resource_group_policy_exemption) | resource |
+| [azurerm_resource_group_policy_remediation.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/resource_group_policy_remediation) | resource |
 | [azurerm_resource_policy_assignment.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/resource_policy_assignment) | resource |
 | [azurerm_resource_policy_exemption.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/resource_policy_exemption) | resource |
+| [azurerm_resource_policy_remediation.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/resource_policy_remediation) | resource |
 | [azurerm_role_assignment.policy_identity](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_subscription_policy_assignment.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subscription_policy_assignment) | resource |
 | [azurerm_subscription_policy_exemption.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subscription_policy_exemption) | resource |
+| [azurerm_subscription_policy_remediation.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subscription_policy_remediation) | resource |
 | [terraform_data.library_guard](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 
 ## Inputs
@@ -304,7 +356,7 @@ No modules.
 | <a name="input_nsg_guardrails"></a> [nsg\_guardrails](#input\_nsg\_guardrails) | Opt-in NSG hygiene; null (the default) creates nothing. Set to an object (empty {} is valid) to<br/>enable "nsg-permissive-inbound-rule": NSG security rules that Allow Inbound traffic with a<br/>wildcard destination port or a wildcard/Internet source are audited (or denied). The companion<br/>Conftest rego warns about the same shapes at plan time; this is the platform-side enforcement for<br/>everything that does not come through your pipelines.<br/><br/>Optional attributes: effect (Audit \| Deny \| Disabled, default Audit), definition\_name\_suffix. | `any` | `null` | no |
 | <a name="input_nsp_guardrails"></a> [nsp\_guardrails](#input\_nsp\_guardrails) | Opt-in network security perimeter guardrails; null (the default) creates nothing. Set to an object<br/>(empty {} is valid) to enable:<br/><br/>- Always: "nsp-association-access-mode", a custom policy flagging NSP resource associations whose<br/>  access mode is not Enforced (Learning observes but does not block). Audit by default because<br/>  Learning is the sanctioned onboarding step; set access\_mode\_effect = "Deny" to hard-require<br/>  Enforced.<br/>- When approved\_perimeter\_ids is non-empty: "nsp-storage-perimeter-membership" and<br/>  "nsp-keyvault-perimeter-membership", AuditIfNotExists policies flagging storage accounts / key<br/>  vaults not associated with one of the approved perimeters. Narrow with require\_association\_for<br/>  (list of "storage\_account" / "key\_vault", default both).<br/><br/>Optional attributes: access\_mode\_effect (Audit \| Deny \| Disabled, default Audit),<br/>approved\_perimeter\_ids (list of perimeter resource ids), require\_association\_for,<br/>definition\_name\_suffix (appended to the definition names, since custom definitions are unique per<br/>subscription; set it when several module calls in one subscription enable these guardrails).<br/>Definitions are created at subscription scope; assignments land at the module scope\_id/scope\_type. | `any` | `null` | no |
 | <a name="input_platform_contact_email"></a> [platform\_contact\_email](#input\_platform\_contact\_email) | Contact address appended to every module-authored non-compliance message ("Please contact <email> for more info."). Null (the default) appends nothing. | `string` | `null` | no |
-| <a name="input_policy_assignments"></a> [policy\_assignments](#input\_policy\_assignments) | Policy assignments, keyed by assignment name. The target is exactly one of policy\_definition\_id (a<br/>full definition or initiative id, built-in or external), definition\_key, or set\_definition\_key (keys<br/>of this module call's custom definitions/sets, resolved for you). The scope type (management group,<br/>subscription, resource group, or resource) is detected from the effective scope\_id and routed to the<br/>matching azurerm resource; set scope\_type explicitly when the scope id is a computed value. Optional<br/>attributes per entry:<br/><br/>- scope\_id / scope\_type (string): defaults to the module scope.<br/>- parameters: plain values wrapped into the ARM assignment format for you, or a pre-rendered JSON<br/>  string passed through as-is.<br/>- display\_name, description, metadata, enforce (bool, default true), not\_scopes (list), location,<br/>  name (overrides the map key).<br/>- non\_compliance\_messages (list of { content, policy\_definition\_reference\_id }).<br/>- identity ({ type = SystemAssigned \| UserAssigned, identity\_ids }) with location for Modify /<br/>  DeployIfNotExists policies; identity\_role\_definition\_ids (list of role definition GUIDs, from the<br/>  policy definition's roleDefinitionIds) grants the identity those roles at the assignment scope.<br/>- overrides (list of { value, selectors = [{ kind, in, not\_in }] }, kind being<br/>  policyDefinitionReferenceId to override chosen members of an initiative) and resource\_selectors<br/>  (list of { name, selectors = [{ kind, in, not\_in }] }). | `any` | `{}` | no |
+| <a name="input_policy_assignments"></a> [policy\_assignments](#input\_policy\_assignments) | Policy assignments, keyed by assignment name. The target is exactly one of policy\_definition\_id (a<br/>full definition or initiative id, built-in or external), definition\_key, or set\_definition\_key (keys<br/>of this module call's custom definitions/sets, resolved for you). The scope type (management group,<br/>subscription, resource group, or resource) is detected from the effective scope\_id and routed to the<br/>matching azurerm resource; set scope\_type explicitly when the scope id is a computed value. Optional<br/>attributes per entry:<br/><br/>- scope\_id / scope\_type (string): defaults to the module scope.<br/>- parameters: plain values wrapped into the ARM assignment format for you, or a pre-rendered JSON<br/>  string passed through as-is.<br/>- display\_name, description, metadata, enforce (bool, default true), not\_scopes (list), location,<br/>  name (overrides the map key).<br/>- non\_compliance\_messages (list of { content, policy\_definition\_reference\_id }).<br/>- identity ({ type = SystemAssigned \| UserAssigned, identity\_ids }) with location for Modify /<br/>  DeployIfNotExists policies; identity\_role\_definition\_ids (list of role definition GUIDs, from the<br/>  policy definition's roleDefinitionIds) grants the identity those roles at the assignment scope.<br/>- overrides (list of { value, selectors = [{ kind, in, not\_in }] }, kind being<br/>  policyDefinitionReferenceId to override chosen members of an initiative) and resource\_selectors<br/>  (list of { name, selectors = [{ kind, in, not\_in }] }).<br/>- remediations (map of remediation tasks, keyed by a short name): each brings the resources that<br/>  already break a DeployIfNotExists or Modify policy into line, once, when it is created. Each takes<br/>  policy\_definition\_reference\_id (the initiative member to remediate, which Azure requires for an<br/>  initiative), location\_filters (list), failure\_percentage (0 to 1), parallel\_deployments and<br/>  resource\_count (whole numbers from 1), resource\_discovery\_mode (ExistingNonCompliant or<br/>  ReEvaluateCompliance; not at management group scope, where Azure does not take it) and name<br/>  (letters, digits, '.', '\_' and '-', at most 64; defaults to "<assignment name>-<key>"). | `any` | `{}` | no |
 | <a name="input_policy_definitions"></a> [policy\_definitions](#input\_policy\_definitions) | Custom policy definitions, keyed by definition name. Attributes per entry:<br/><br/>- display\_name (string, required).<br/>- policy\_rule (required): the rule as an HCL object (encoded for you) or a pre-rendered JSON string,<br/>  so a rule can live inline or in a versioned .json file loaded with file().<br/>- mode (string): All (default), Indexed, or a resource-provider data-plane mode.<br/>- parameters / metadata: HCL object or JSON string.<br/>- description (string), name (string, overrides the map key), management\_group\_id (string, defines at<br/>  a management group instead of the subscription). | `any` | `{}` | no |
 | <a name="input_policy_exemptions"></a> [policy\_exemptions](#input\_policy\_exemptions) | Policy exemptions, keyed by exemption name. The exempted assignment is exactly one of<br/>policy\_assignment\_id (a full id), assignment\_key (a key of policy\_assignments), or baseline\_key (a key<br/>of baseline\_policies). scope\_id defaults to the module scope; the scope type is detected and routed to<br/>the matching azurerm resource (set scope\_type when the scope id is computed). Optional attributes per<br/>entry:<br/><br/>- exemption\_category (Waiver or Mitigated, default Waiver), expires\_on (RFC3339; Waivers warn without<br/>  one), display\_name, description, metadata, name (overrides the map key).<br/>- policy\_definition\_reference\_ids (list): exempt only specific members of an initiative. | `any` | `{}` | no |
 | <a name="input_policy_library_name_suffix"></a> [policy\_library\_name\_suffix](#input\_policy\_library\_name\_suffix) | Appended to the Azure name of everything loaded from policy\_library\_path (the key, which assignments use, stays the file's name). Custom definitions are unique per subscription or management group, so set it when several module calls load the same library into one. | `string` | `""` | no |
@@ -332,4 +384,5 @@ No modules.
 | <a name="output_policy_library"></a> [policy\_library](#output\_policy\_library) | What policy\_library\_path loaded: each definition and initiative key (usable as definition\_key or set\_definition\_key) and the file it came from, relative to the library folder. |
 | <a name="output_policy_set_definition_ids"></a> [policy\_set\_definition\_ids](#output\_policy\_set\_definition\_ids) | Map of custom initiative key to set definition id. |
 | <a name="output_policy_set_definitions"></a> [policy\_set\_definitions](#output\_policy\_set\_definitions) | The custom initiatives (subscription and management-group scoped), keyed by input key. Curated projection (a full-object output would touch the classic resource's deprecated management\_group\_id attribute). |
+| <a name="output_remediation_ids"></a> [remediation\_ids](#output\_remediation\_ids) | Map of "<assignment key>\|<remediation key>" to the id of each remediation task a policy\_assignments entry's remediations made, at whichever scope it runs. |
 <!-- END_TF_DOCS -->

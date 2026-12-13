@@ -93,3 +93,13 @@ output "policy_set_definitions" {
     { for k, s in azurerm_management_group_policy_set_definition.this : k => { id = s.id, name = s.name, display_name = s.display_name, description = s.description, metadata = s.metadata, policy_definition_reference = s.policy_definition_reference } },
   )
 }
+
+output "remediation_ids" {
+  description = "Map of \"<assignment key>|<remediation key>\" to the id of each remediation task a policy_assignments entry's remediations made, at whichever scope it runs."
+  value = merge(
+    { for k, r in azurerm_management_group_policy_remediation.this : k => r.id },
+    { for k, r in azurerm_subscription_policy_remediation.this : k => r.id },
+    { for k, r in azurerm_resource_group_policy_remediation.this : k => r.id },
+    { for k, r in azurerm_resource_policy_remediation.this : k => r.id },
+  )
+}

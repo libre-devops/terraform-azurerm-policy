@@ -127,6 +127,20 @@ locals {
       }
       identity_role_definition_ids = try(coalesce(raw.identity_role_definition_ids), [])
 
+      # Looped over by key: a conditional between {} and the entries would need them to share one
+      # object type, which entries with different keys do not.
+      remediations = {
+        for rk in try(keys(raw.remediations), []) : rk => {
+          name                           = try(raw.remediations[rk].name, null)
+          policy_definition_reference_id = try(raw.remediations[rk].policy_definition_reference_id, null)
+          location_filters               = try(raw.remediations[rk].location_filters, null)
+          failure_percentage             = try(raw.remediations[rk].failure_percentage, null)
+          parallel_deployments           = try(raw.remediations[rk].parallel_deployments, null)
+          resource_count                 = try(raw.remediations[rk].resource_count, null)
+          resource_discovery_mode        = try(raw.remediations[rk].resource_discovery_mode, null)
+        }
+      }
+
       overrides = [
         for o in try(coalesce(raw.overrides), []) : {
           value = o.value
@@ -337,6 +351,44 @@ locals {
       ] if a.identity != null
     ]) : item.key => { assignment_key = item.assignment_key, scope = item.scope, role_id = item.role_id }
   }
+
+  # ---------- Remediation tasks ----------
+  # One remediation task per entry of a policy_assignments entry's remediations, keyed
+  # "<assignment key>|<remediation key>", at the assignment's own scope and so on the matching
+  # resource. The default name is the assignment's Azure name and the key, with anything but letters,
+  # digits, '.', '_' and '-' made a hyphen; past 64 characters it keeps the first 55 and a stable hash.
+  remediations = {
+    for item in flatten([
+      for k, a in local.assignments_cfg : [
+        for rk, r in a.remediations : merge(r, {
+          key            = "${k}|${rk}"
+          bare_key       = k
+          assignment_key = "custom|${k}"
+          scope          = local.assignments_all["custom|${k}"].scope
+          scope_type     = local.assignment_scope_type["custom|${k}"]
+          # Azure needs the member's reference id to remediate an initiative, and takes none for a
+          # single definition. A policy_definition_id computed in the same plan is judged at apply.
+          is_initiative = a.set_definition_key != null || strcontains(lower(coalesce(a.policy_definition_id, "-")), "/policysetdefinitions/")
+          derived_name  = replace(replace("${local.assignment_name["custom|${k}"]}-${rk}", "/[^A-Za-z0-9._-]/", "-"), "/[.]+$/", "")
+        })
+      ]
+    ]) : item.key => item
+  }
+
+  remediation_name = {
+    for key, r in local.remediations : key => (
+      r.name != null ? r.name : (
+        length(r.derived_name) <= 64 ? r.derived_name : "${substr(r.derived_name, 0, 55)}-${substr(sha1(r.derived_name), 0, 8)}"
+      )
+    )
+  }
+
+  remediations_mg       = { for k, r in local.remediations : k => r if r.scope_type == "management_group" }
+  remediations_rg       = { for k, r in local.remediations : k => r if r.scope_type == "resource_group" }
+  remediations_resource = { for k, r in local.remediations : k => r if r.scope_type == "resource" }
+  # As with the assignments, anything else lands on the subscription resource, whose assignment fails
+  # the plan with the real reason.
+  remediations_sub = { for k, r in local.remediations : k => r if !contains(["management_group", "resource_group", "resource"], r.scope_type) }
 
   # ---------- Exemptions ----------
   # Internal reference resolution: an exemption points at a literal assignment id, an engine

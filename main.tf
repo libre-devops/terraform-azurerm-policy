@@ -537,6 +537,156 @@ resource "azurerm_role_assignment" "policy_identity" {
   }
 }
 
+# ---------- Remediation tasks ----------
+# A remediation task brings the resources that already break a DeployIfNotExists or Modify policy into
+# line: Azure only applies those effects by itself to resources created or changed after the
+# assignment. Each runs once, when it is created, at its assignment's scope; the four bodies match
+# apart from the scope argument, and only the management group one lacks resource_discovery_mode,
+# which Azure does not take there.
+
+resource "azurerm_management_group_policy_remediation" "this" {
+  for_each = local.remediations_mg
+
+  name                           = local.remediation_name[each.key]
+  management_group_id            = each.value.scope
+  policy_assignment_id           = azurerm_management_group_policy_assignment.this[each.value.assignment_key].id
+  policy_definition_reference_id = each.value.policy_definition_reference_id
+  location_filters               = each.value.location_filters
+  failure_percentage             = each.value.failure_percentage
+  parallel_deployments           = each.value.parallel_deployments
+  resource_count                 = each.value.resource_count
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
+  # The remediation deploys as the assignment's identity, so its roles are granted first.
+  depends_on = [azurerm_role_assignment.policy_identity]
+
+  lifecycle {
+    precondition {
+      condition     = each.value.name == null || (can(regex("^[A-Za-z0-9._-]{1,64}$", coalesce(each.value.name, "-"))) && !endswith(coalesce(each.value.name, "-"), "."))
+      error_message = "Remediation \"${each.key}\" has the name \"${coalesce(each.value.name, "-")}\": a remediation name is letters, digits, '.', '_' and '-', at most 64 of them, and does not end in '.'."
+    }
+    precondition {
+      condition     = each.value.is_initiative == (each.value.policy_definition_reference_id != null)
+      error_message = each.value.is_initiative ? "Remediation \"${each.key}\" is of an initiative assignment, so it needs policy_definition_reference_id: the reference id of the member to remediate." : "Remediation \"${each.key}\" sets policy_definition_reference_id, but its assignment is of a single definition, which has no members."
+    }
+    precondition {
+      condition     = each.value.resource_discovery_mode == null
+      error_message = "Remediation \"${each.key}\" sets resource_discovery_mode, which Azure does not take at management group scope: a management group remediation always remediates the resources the last compliance scan found. Leave it out, or remediate at a subscription."
+    }
+  }
+}
+
+resource "azurerm_subscription_policy_remediation" "this" {
+  for_each = local.remediations_sub
+
+  name                           = local.remediation_name[each.key]
+  subscription_id                = each.value.scope
+  policy_assignment_id           = azurerm_subscription_policy_assignment.this[each.value.assignment_key].id
+  policy_definition_reference_id = each.value.policy_definition_reference_id
+  location_filters               = each.value.location_filters
+  failure_percentage             = each.value.failure_percentage
+  parallel_deployments           = each.value.parallel_deployments
+  resource_count                 = each.value.resource_count
+  resource_discovery_mode        = each.value.resource_discovery_mode
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
+  # The remediation deploys as the assignment's identity, so its roles are granted first.
+  depends_on = [azurerm_role_assignment.policy_identity]
+
+  lifecycle {
+    precondition {
+      condition     = each.value.name == null || (can(regex("^[A-Za-z0-9._-]{1,64}$", coalesce(each.value.name, "-"))) && !endswith(coalesce(each.value.name, "-"), "."))
+      error_message = "Remediation \"${each.key}\" has the name \"${coalesce(each.value.name, "-")}\": a remediation name is letters, digits, '.', '_' and '-', at most 64 of them, and does not end in '.'."
+    }
+    precondition {
+      condition     = each.value.is_initiative == (each.value.policy_definition_reference_id != null)
+      error_message = each.value.is_initiative ? "Remediation \"${each.key}\" is of an initiative assignment, so it needs policy_definition_reference_id: the reference id of the member to remediate." : "Remediation \"${each.key}\" sets policy_definition_reference_id, but its assignment is of a single definition, which has no members."
+    }
+  }
+}
+
+resource "azurerm_resource_group_policy_remediation" "this" {
+  for_each = local.remediations_rg
+
+  name                           = local.remediation_name[each.key]
+  resource_group_id              = each.value.scope
+  policy_assignment_id           = azurerm_resource_group_policy_assignment.this[each.value.assignment_key].id
+  policy_definition_reference_id = each.value.policy_definition_reference_id
+  location_filters               = each.value.location_filters
+  failure_percentage             = each.value.failure_percentage
+  parallel_deployments           = each.value.parallel_deployments
+  resource_count                 = each.value.resource_count
+  resource_discovery_mode        = each.value.resource_discovery_mode
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
+  # The remediation deploys as the assignment's identity, so its roles are granted first.
+  depends_on = [azurerm_role_assignment.policy_identity]
+
+  lifecycle {
+    precondition {
+      condition     = each.value.name == null || (can(regex("^[A-Za-z0-9._-]{1,64}$", coalesce(each.value.name, "-"))) && !endswith(coalesce(each.value.name, "-"), "."))
+      error_message = "Remediation \"${each.key}\" has the name \"${coalesce(each.value.name, "-")}\": a remediation name is letters, digits, '.', '_' and '-', at most 64 of them, and does not end in '.'."
+    }
+    precondition {
+      condition     = each.value.is_initiative == (each.value.policy_definition_reference_id != null)
+      error_message = each.value.is_initiative ? "Remediation \"${each.key}\" is of an initiative assignment, so it needs policy_definition_reference_id: the reference id of the member to remediate." : "Remediation \"${each.key}\" sets policy_definition_reference_id, but its assignment is of a single definition, which has no members."
+    }
+  }
+}
+
+resource "azurerm_resource_policy_remediation" "this" {
+  for_each = local.remediations_resource
+
+  name                           = local.remediation_name[each.key]
+  resource_id                    = each.value.scope
+  policy_assignment_id           = azurerm_resource_policy_assignment.this[each.value.assignment_key].id
+  policy_definition_reference_id = each.value.policy_definition_reference_id
+  location_filters               = each.value.location_filters
+  failure_percentage             = each.value.failure_percentage
+  parallel_deployments           = each.value.parallel_deployments
+  resource_count                 = each.value.resource_count
+  resource_discovery_mode        = each.value.resource_discovery_mode
+
+  timeouts {
+    create = var.timeouts.create
+    delete = var.timeouts.delete
+    read   = var.timeouts.read
+    update = var.timeouts.update
+  }
+
+  # The remediation deploys as the assignment's identity, so its roles are granted first.
+  depends_on = [azurerm_role_assignment.policy_identity]
+
+  lifecycle {
+    precondition {
+      condition     = each.value.name == null || (can(regex("^[A-Za-z0-9._-]{1,64}$", coalesce(each.value.name, "-"))) && !endswith(coalesce(each.value.name, "-"), "."))
+      error_message = "Remediation \"${each.key}\" has the name \"${coalesce(each.value.name, "-")}\": a remediation name is letters, digits, '.', '_' and '-', at most 64 of them, and does not end in '.'."
+    }
+    precondition {
+      condition     = each.value.is_initiative == (each.value.policy_definition_reference_id != null)
+      error_message = each.value.is_initiative ? "Remediation \"${each.key}\" is of an initiative assignment, so it needs policy_definition_reference_id: the reference id of the member to remediate." : "Remediation \"${each.key}\" sets policy_definition_reference_id, but its assignment is of a single definition, which has no members."
+    }
+  }
+}
+
 # ---------- Exemptions ----------
 # The exempted assignment id is resolved from a literal id or from this module call's assignments; the
 # scope string routes each exemption to the matching resource, mirroring the assignments above.

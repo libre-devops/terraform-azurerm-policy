@@ -97,6 +97,13 @@ attributes per entry:
 - overrides (list of { value, selectors = [{ kind, in, not_in }] }, kind being
   policyDefinitionReferenceId to override chosen members of an initiative) and resource_selectors
   (list of { name, selectors = [{ kind, in, not_in }] }).
+- remediations (map of remediation tasks, keyed by a short name): each brings the resources that
+  already break a DeployIfNotExists or Modify policy into line, once, when it is created. Each takes
+  policy_definition_reference_id (the initiative member to remediate, which Azure requires for an
+  initiative), location_filters (list), failure_percentage (0 to 1), parallel_deployments and
+  resource_count (whole numbers from 1), resource_discovery_mode (ExistingNonCompliant or
+  ReEvaluateCompliance; not at management group scope, where Azure does not take it) and name
+  (letters, digits, '.', '_' and '-', at most 64; defaults to "<assignment name>-<key>").
 DESC
 
   type    = any
@@ -114,6 +121,7 @@ DESC
       flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.non_compliance_messages)) : "${k}.non_compliance_messages[${i}].${a}"]] if name == "non_compliance_messages" && items != null]]),
       flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.overrides)) : "${k}.overrides[${i}].${a}"]] if name == "overrides" && items != null]]),
       flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.resource_selectors)) : "${k}.resource_selectors[${i}].${a}"]] if name == "resource_selectors" && items != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for rk, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.remediations)) : "${k}.remediations.${rk}.${a}"]] if name == "remediations" && items != null]]),
     )) == 0
     error_message = "policy_assignments sets attributes the module does not read, which would otherwise be ignored without a word (a typo, usually): ${join(", ", concat(
       flatten([for k, v in var.policy_assignments : [for a in sort(setsubtract(keys(v), local.known_attributes.policy_assignments)) : "${k}.${a}"]]),
@@ -121,7 +129,26 @@ DESC
       flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.non_compliance_messages)) : "${k}.non_compliance_messages[${i}].${a}"]] if name == "non_compliance_messages" && items != null]]),
       flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.overrides)) : "${k}.overrides[${i}].${a}"]] if name == "overrides" && items != null]]),
       flatten([for k, v in var.policy_assignments : [for name, items in v : [for i, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.resource_selectors)) : "${k}.resource_selectors[${i}].${a}"]] if name == "resource_selectors" && items != null]]),
+      flatten([for k, v in var.policy_assignments : [for name, items in v : [for rk, item in items : [for a in sort(setsubtract(keys(item), local.known_attributes.remediations)) : "${k}.remediations.${rk}.${a}"]] if name == "remediations" && items != null]]),
     ))}. Known attributes: ${join(", ", local.known_attribute_help.policy_assignments)}."
+  }
+
+  # The values a remediation task takes. Whether resource_discovery_mode suits the scope is checked
+  # on the management group resource, since the scope is only known there.
+  validation {
+    condition = alltrue(flatten([
+      for k, v in var.policy_assignments : [
+        for name, items in v : [
+          for rk, r in items : [
+            contains(["ExistingNonCompliant", "ReEvaluateCompliance"], coalesce(lookup(r, "resource_discovery_mode", null), "ExistingNonCompliant")),
+            lookup(r, "failure_percentage", null) == null ? true : (lookup(r, "failure_percentage", 0) >= 0 && lookup(r, "failure_percentage", 0) <= 1),
+            lookup(r, "parallel_deployments", null) == null ? true : (lookup(r, "parallel_deployments", 1) >= 1 && floor(lookup(r, "parallel_deployments", 1)) == lookup(r, "parallel_deployments", 1)),
+            lookup(r, "resource_count", null) == null ? true : (lookup(r, "resource_count", 1) >= 1 && floor(lookup(r, "resource_count", 1)) == lookup(r, "resource_count", 1)),
+          ]
+        ] if name == "remediations" && items != null
+      ]
+    ]))
+    error_message = "A remediation in policy_assignments has a value Azure does not take: resource_discovery_mode is ExistingNonCompliant or ReEvaluateCompliance, failure_percentage is from 0 to 1, and parallel_deployments and resource_count are whole numbers from 1."
   }
 }
 

@@ -913,3 +913,259 @@ run "deploy_initiatives" {
     error_message = "Log Analytics Contributor for diagnostics, and both Defender roles, should be granted."
   }
 }
+
+# ---------- 5.1.0: remediation tasks ----------
+
+# An initiative assigned at a management group remediates one member there, named after the
+# assignment and the key, against the assignment it belongs to.
+run "remediation_of_an_initiative_member_at_management_group" {
+  command = apply
+
+  variables {
+    location = "uksouth"
+    policy_assignments = {
+      mde = {
+        scope_id                     = "/providers/Microsoft.Management/managementGroups/platform"
+        policy_definition_id         = "/providers/Microsoft.Authorization/policySetDefinitions/0a1b2c3d-0000-4000-8000-000000000001"
+        identity                     = { type = "SystemAssigned" }
+        identity_role_definition_ids = ["b24988ac-6180-42a0-ab88-20f7382dd24c"]
+        parameters                   = { effect = "DeployIfNotExists" }
+        remediations = {
+          windows-vms = { policy_definition_reference_id = "deploy-mde-windows-vms" }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_management_group_policy_remediation.this["mde|windows-vms"].name == "mde-windows-vms"
+    error_message = "The remediation should be named after the assignment and its key."
+  }
+
+  assert {
+    condition     = azurerm_management_group_policy_remediation.this["mde|windows-vms"].management_group_id == "/providers/Microsoft.Management/managementGroups/platform"
+    error_message = "The remediation should run at the assignment's management group."
+  }
+
+  assert {
+    condition     = azurerm_management_group_policy_remediation.this["mde|windows-vms"].policy_assignment_id == azurerm_management_group_policy_assignment.this["custom|mde"].id
+    error_message = "The remediation should belong to its assignment."
+  }
+
+  assert {
+    condition     = azurerm_management_group_policy_remediation.this["mde|windows-vms"].policy_definition_reference_id == "deploy-mde-windows-vms"
+    error_message = "The remediation should name the initiative member it remediates."
+  }
+
+  assert {
+    condition     = output.remediation_ids["mde|windows-vms"] == azurerm_management_group_policy_remediation.this["mde|windows-vms"].id
+    error_message = "remediation_ids should be keyed by assignment key and remediation key."
+  }
+}
+
+# At a subscription a remediation takes every setting, including resource_discovery_mode; one given
+# nothing leaves each to Azure's default.
+run "remediation_at_subscription_takes_every_setting" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    policy_set_definitions = {
+      mde = {
+        display_name = "MDE"
+        policy_definition_references = [
+          { policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/1ec9c2c2-6d64-656d-6465-3ec3309b8579", reference_id = "deploy-mde-windows-vms" },
+          { policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/d30025d0-6d64-656d-6465-67688881b632", reference_id = "deploy-mde-linux-vms" },
+        ]
+      }
+    }
+    policy_assignments = {
+      mde = {
+        set_definition_key = "mde"
+        identity           = { type = "SystemAssigned" }
+        remediations = {
+          windows-vms = {
+            policy_definition_reference_id = "deploy-mde-windows-vms"
+            location_filters               = ["uksouth", "ukwest"]
+            failure_percentage             = 0.1
+            parallel_deployments           = 5
+            resource_count                 = 500
+            resource_discovery_mode        = "ReEvaluateCompliance"
+          }
+          linux-vms = { policy_definition_reference_id = "deploy-mde-linux-vms" }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      azurerm_subscription_policy_remediation.this["mde|windows-vms"].subscription_id == "/subscriptions/00000000-0000-0000-0000-000000000000" &&
+      azurerm_subscription_policy_remediation.this["mde|windows-vms"].location_filters == tolist(["uksouth", "ukwest"]) &&
+      azurerm_subscription_policy_remediation.this["mde|windows-vms"].failure_percentage == 0.1 &&
+      azurerm_subscription_policy_remediation.this["mde|windows-vms"].parallel_deployments == 5 &&
+      azurerm_subscription_policy_remediation.this["mde|windows-vms"].resource_count == 500 &&
+      azurerm_subscription_policy_remediation.this["mde|windows-vms"].resource_discovery_mode == "ReEvaluateCompliance"
+    )
+    error_message = "Every setting should reach the subscription remediation."
+  }
+
+  assert {
+    condition = (
+      azurerm_subscription_policy_remediation.this["mde|linux-vms"].name == "mde-linux-vms" &&
+      azurerm_subscription_policy_remediation.this["mde|linux-vms"].location_filters == null &&
+      azurerm_subscription_policy_remediation.this["mde|linux-vms"].failure_percentage == null &&
+      azurerm_subscription_policy_remediation.this["mde|linux-vms"].parallel_deployments == null &&
+      azurerm_subscription_policy_remediation.this["mde|linux-vms"].resource_count == null &&
+      azurerm_subscription_policy_remediation.this["mde|linux-vms"].resource_discovery_mode == null
+    )
+    error_message = "A remediation given nothing should leave every setting to Azure."
+  }
+
+  assert {
+    condition     = length(azurerm_management_group_policy_remediation.this) == 0 && length(azurerm_resource_group_policy_remediation.this) == 0
+    error_message = "A subscription assignment's remediations should land on the subscription resource only."
+  }
+}
+
+# A single definition takes no reference id; at a resource group the remediation lands on that
+# resource. The default name is made to fit: anything but letters, digits, '.', '_' and '-' becomes a
+# hyphen, and past 64 characters it keeps 55 and a stable hash. An explicit name is used as given.
+run "remediation_names_and_resource_group_scope" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    policy_assignments = {
+      inherit-cost-centre = {
+        scope_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-apps"
+        policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/cd3aa116-8754-49c9-a813-ad46512ece54"
+        identity             = { type = "SystemAssigned" }
+        remediations = {
+          "existing resources, first pass"                                         = {}
+          "a-key-long-enough-to-take-the-name-past-sixty-four-characters-in-total" = {}
+          named                                                                    = { name = "tags.backfill_2026" }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_resource_group_policy_remediation.this["inherit-cost-centre|existing resources, first pass"].name == "inherit-cost-centre-existing-resources--first-pass"
+    error_message = "Spaces and commas in the key should become hyphens in the name."
+  }
+
+  assert {
+    condition     = azurerm_resource_group_policy_remediation.this["inherit-cost-centre|a-key-long-enough-to-take-the-name-past-sixty-four-characters-in-total"].name == "inherit-cost-centre-a-key-long-enough-to-take-the-name--d769e14b"
+    error_message = "A name past 64 characters should keep its first 55 and a hash."
+  }
+
+  assert {
+    condition     = azurerm_resource_group_policy_remediation.this["inherit-cost-centre|named"].name == "tags.backfill_2026"
+    error_message = "An explicit name should be used as given."
+  }
+
+  assert {
+    condition     = azurerm_resource_group_policy_remediation.this["inherit-cost-centre|named"].resource_group_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-apps"
+    error_message = "The remediation should run at the assignment's resource group."
+  }
+}
+
+# Azure takes no resource_discovery_mode at management group scope, so the plan says so rather than
+# the apply failing.
+run "rejects_discovery_mode_at_management_group" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    policy_assignments = {
+      mde = {
+        scope_id             = "/providers/Microsoft.Management/managementGroups/platform"
+        policy_definition_id = "/providers/Microsoft.Authorization/policySetDefinitions/0a1b2c3d-0000-4000-8000-000000000001"
+        identity             = { type = "SystemAssigned" }
+        remediations = {
+          windows-vms = { policy_definition_reference_id = "deploy-mde-windows-vms", resource_discovery_mode = "ReEvaluateCompliance" }
+        }
+      }
+    }
+  }
+
+  expect_failures = [azurerm_management_group_policy_remediation.this]
+}
+
+# An initiative's remediation needs the member's reference id, and a definition's takes none.
+run "rejects_a_reference_id_that_does_not_fit_the_assignment" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    policy_assignments = {
+      initiative = {
+        policy_definition_id = "/providers/Microsoft.Authorization/policySetDefinitions/0a1b2c3d-0000-4000-8000-000000000001"
+        identity             = { type = "SystemAssigned" }
+        remediations         = { all = {} }
+      }
+      definition = {
+        policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/cd3aa116-8754-49c9-a813-ad46512ece54"
+        identity             = { type = "SystemAssigned" }
+        remediations         = { all = { policy_definition_reference_id = "inherit-tag" } }
+      }
+    }
+  }
+
+  expect_failures = [azurerm_subscription_policy_remediation.this["initiative|all"], azurerm_subscription_policy_remediation.this["definition|all"]]
+}
+
+# An explicit name Azure would refuse fails the plan.
+run "rejects_a_remediation_name_azure_refuses" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    policy_assignments = {
+      tags = {
+        policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/cd3aa116-8754-49c9-a813-ad46512ece54"
+        identity             = { type = "SystemAssigned" }
+        remediations         = { first = { name = "back fill/tags" } }
+      }
+    }
+  }
+
+  expect_failures = [azurerm_subscription_policy_remediation.this]
+}
+
+# A remediation attribute the module does not read fails the plan, naming it.
+run "rejects_an_unknown_remediation_attribute" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    policy_assignments = {
+      tags = {
+        policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/cd3aa116-8754-49c9-a813-ad46512ece54"
+        identity             = { type = "SystemAssigned" }
+        remediations         = { typo = { resource_discovery = "ReEvaluateCompliance" } }
+      }
+    }
+  }
+
+  expect_failures = [var.policy_assignments]
+}
+
+# A value Azure does not take fails the plan: a failure percentage past 1, a part of a deployment.
+run "rejects_remediation_values_azure_refuses" {
+  command = plan
+
+  variables {
+    location = "uksouth"
+    policy_assignments = {
+      tags = {
+        policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/cd3aa116-8754-49c9-a813-ad46512ece54"
+        identity             = { type = "SystemAssigned" }
+        remediations         = { too_far = { failure_percentage = 2 }, half = { parallel_deployments = 1.5 }, mode = { resource_discovery_mode = "All" } }
+      }
+    }
+  }
+
+  expect_failures = [var.policy_assignments]
+}
