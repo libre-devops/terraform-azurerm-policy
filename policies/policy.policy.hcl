@@ -49,8 +49,13 @@ resource_policy "azurerm_resource_policy_assignment" "assignment_enforced" {
 resource_policy "azurerm_management_group_policy_exemption" "waiver_expires" {
   enforcement_level = "advisory"
 
+  locals {
+    # An exemption without an end reads back with an empty string.
+    expires = attrs.expires_on != null && attrs.expires_on != ""
+  }
+
   enforce {
-    condition     = core::anytrue([attrs.exemption_category == "Mitigated", attrs.expires_on != null])
+    condition     = core::anytrue([attrs.exemption_category == "Mitigated", local.expires])
     error_message = "Set expires_on to a review date, so that the waiver ends by itself instead of becoming permanent. Use the Mitigated category when the policy's aim is met another way."
   }
 }
@@ -58,8 +63,13 @@ resource_policy "azurerm_management_group_policy_exemption" "waiver_expires" {
 resource_policy "azurerm_subscription_policy_exemption" "waiver_expires" {
   enforcement_level = "advisory"
 
+  locals {
+    # An exemption without an end reads back with an empty string.
+    expires = attrs.expires_on != null && attrs.expires_on != ""
+  }
+
   enforce {
-    condition     = core::anytrue([attrs.exemption_category == "Mitigated", attrs.expires_on != null])
+    condition     = core::anytrue([attrs.exemption_category == "Mitigated", local.expires])
     error_message = "Set expires_on to a review date, so that the waiver ends by itself instead of becoming permanent. Use the Mitigated category when the policy's aim is met another way."
   }
 }
@@ -67,8 +77,13 @@ resource_policy "azurerm_subscription_policy_exemption" "waiver_expires" {
 resource_policy "azurerm_resource_group_policy_exemption" "waiver_expires" {
   enforcement_level = "advisory"
 
+  locals {
+    # An exemption without an end reads back with an empty string.
+    expires = attrs.expires_on != null && attrs.expires_on != ""
+  }
+
   enforce {
-    condition     = core::anytrue([attrs.exemption_category == "Mitigated", attrs.expires_on != null])
+    condition     = core::anytrue([attrs.exemption_category == "Mitigated", local.expires])
     error_message = "Set expires_on to a review date, so that the waiver ends by itself instead of becoming permanent. Use the Mitigated category when the policy's aim is met another way."
   }
 }
@@ -76,8 +91,13 @@ resource_policy "azurerm_resource_group_policy_exemption" "waiver_expires" {
 resource_policy "azurerm_resource_policy_exemption" "waiver_expires" {
   enforcement_level = "advisory"
 
+  locals {
+    # An exemption without an end reads back with an empty string.
+    expires = attrs.expires_on != null && attrs.expires_on != ""
+  }
+
   enforce {
-    condition     = core::anytrue([attrs.exemption_category == "Mitigated", attrs.expires_on != null])
+    condition     = core::anytrue([attrs.exemption_category == "Mitigated", local.expires])
     error_message = "Set expires_on to a review date, so that the waiver ends by itself instead of becoming permanent. Use the Mitigated category when the policy's aim is met another way."
   }
 }

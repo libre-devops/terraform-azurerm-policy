@@ -77,6 +77,15 @@ resource "azurerm_management_group_policy_exemption" "waiver_for_good" {
   }
 }
 
+# The same waiver once it exists.
+resource "azurerm_management_group_policy_exemption" "waiver_for_good_and_applied" {
+  expect_failure = true
+  attrs = {
+    exemption_category = "Waiver"
+    expires_on         = ""
+  }
+}
+
 resource "azurerm_subscription_policy_exemption" "waiver_with_an_end" {
   attrs = {
     exemption_category = "Waiver"
@@ -96,6 +105,15 @@ resource "azurerm_subscription_policy_exemption" "waiver_for_good" {
   attrs = {
     exemption_category = "Waiver"
     expires_on         = null
+  }
+}
+
+# The same waiver once it exists.
+resource "azurerm_subscription_policy_exemption" "waiver_for_good_and_applied" {
+  expect_failure = true
+  attrs = {
+    exemption_category = "Waiver"
+    expires_on         = ""
   }
 }
 
@@ -121,6 +139,15 @@ resource "azurerm_resource_group_policy_exemption" "waiver_for_good" {
   }
 }
 
+# The same waiver once it exists.
+resource "azurerm_resource_group_policy_exemption" "waiver_for_good_and_applied" {
+  expect_failure = true
+  attrs = {
+    exemption_category = "Waiver"
+    expires_on         = ""
+  }
+}
+
 resource "azurerm_resource_policy_exemption" "waiver_with_an_end" {
   attrs = {
     exemption_category = "Waiver"
@@ -140,5 +167,14 @@ resource "azurerm_resource_policy_exemption" "waiver_for_good" {
   attrs = {
     exemption_category = "Waiver"
     expires_on         = null
+  }
+}
+
+# The same waiver once it exists.
+resource "azurerm_resource_policy_exemption" "waiver_for_good_and_applied" {
+  expect_failure = true
+  attrs = {
+    exemption_category = "Waiver"
+    expires_on         = ""
   }
 }
