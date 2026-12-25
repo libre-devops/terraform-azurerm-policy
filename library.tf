@@ -28,8 +28,23 @@ locals {
 
   # Grouped (the trailing ...) so two files with one name reach the guard instead of a duplicate key
   # error; the first file in path order is used.
-  library_definition_files = { for f, kind in local.library_kind : local.library_names[f] => f... if kind == "definition" }
-  library_initiative_files = { for f, kind in local.library_kind : local.library_names[f] => f... if kind == "initiative" }
+  library_all_definitions = { for f, kind in local.library_kind : local.library_names[f] => f... if kind == "definition" }
+  library_all_initiatives = { for f, kind in local.library_kind : local.library_names[f] => f... if kind == "initiative" }
+
+  # With policy_library_include, only the names it gives, and the library definitions the initiatives
+  # among them are made of.
+  library_included = var.policy_library_include == null ? toset(concat(keys(local.library_all_definitions), keys(local.library_all_initiatives))) : setunion(
+    var.policy_library_include,
+    flatten([
+      for name in var.policy_library_include : [
+        for member in try(local.library_documents[local.library_all_initiatives[name][0]].properties.policyDefinitions, []) :
+        try(regex("[^/]+$", member.policyDefinitionId), "")
+        if !startswith(lower(try(member.policyDefinitionId, "/providers/microsoft.authorization/")), "/providers/microsoft.authorization/")
+      ]
+    ]),
+  )
+  library_definition_files = { for name, files in local.library_all_definitions : name => files if contains(local.library_included, name) }
+  library_initiative_files = { for name, files in local.library_all_initiatives : name => files if contains(local.library_included, name) }
 
   # Azure writes createdBy, createdOn, updatedBy and updatedOn into metadata itself. An exported file
   # carries them, and sending them back would fight the platform on every plan.
@@ -109,6 +124,7 @@ locals {
 
   # What the guard reports, one list per problem.
   library_problems = {
+    unknown      = var.policy_library_include == null ? [] : sort(setsubtract(var.policy_library_include, concat(keys(local.library_all_definitions), keys(local.library_all_initiatives))))
     unreadable   = sort([for f, kind in local.library_kind : f if kind == "unreadable"])
     unrecognised = sort([for f, kind in local.library_kind : f if kind == "unrecognised"])
     duplicates = sort(concat(
@@ -146,6 +162,10 @@ resource "terraform_data" "library_guard" {
     precondition {
       condition     = length(local.library_files) > 0
       error_message = "policy_library_path \"${coalesce(var.policy_library_path, "-")}\" holds no .json files. Check the path: it is read relative to where Terraform runs unless built from path.root or path.module."
+    }
+    precondition {
+      condition     = length(local.library_problems.unknown) == 0
+      error_message = "policy_library_include names what the library does not have: ${join(", ", local.library_problems.unknown)}."
     }
     precondition {
       condition     = length(local.library_problems.unreadable) == 0

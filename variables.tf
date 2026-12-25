@@ -206,6 +206,17 @@ DESC
   }
 }
 
+variable "policy_library_include" {
+  description = <<DESC
+Names of the definitions and initiatives to create from policy_library_path. The library's own
+definitions that a named initiative is made of come with it. Null (the default) creates everything in
+the folder. A name the folder does not have fails the plan.
+DESC
+
+  type    = set(string)
+  default = null
+}
+
 variable "policy_library_name_suffix" {
   description = "Appended to the Azure name of everything loaded from policy_library_path (the key, which assignments use, stays the file's name). Custom definitions are unique per subscription or management group, so set it when several module calls load the same library into one."
   type        = string

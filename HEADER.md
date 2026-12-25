@@ -108,6 +108,9 @@ created. Each file is one definition or initiative in the shape the portal expor
   and an initiative exported from another management group or tenant loads unchanged. Built-in ids
   (`/providers/Microsoft.Authorization/policyDefinitions/<guid>`) are never rewritten, and a member's
   `definitionVersion` pins a built-in's version (`1.*.*`).
+- `policy_library_include` takes only some of the folder: the definitions and initiatives you name, and the
+  library's own definitions that those initiatives are made of. Null, the default, creates everything. A
+  name the folder does not have fails the plan.
 - `createdBy`, `createdOn`, `updatedBy` and `updatedOn` are dropped from metadata: Azure writes them
   itself, so sending an exported file's values back would differ on every plan.
 - Library items are created at `definition_management_group_id`, or in the provider's subscription

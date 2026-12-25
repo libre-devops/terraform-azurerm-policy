@@ -660,6 +660,61 @@ run "library_loads_definitions_and_initiatives" {
   }
 }
 
+# policy_library_include creates the initiatives it names, and the library definitions they are made
+# of, and leaves the rest of the folder alone.
+run "library_include_takes_an_initiative_and_its_definitions" {
+  command = plan
+
+  variables {
+    policy_library_path    = "./tests/fixtures/library"
+    policy_library_include = ["network-guardrails"]
+  }
+
+  assert {
+    condition     = toset(keys(azurerm_policy_definition.this)) == toset(["deny-basic-public-ip"]) && length(azurerm_policy_set_definition.this) == 1
+    error_message = "Only the named initiative and the library definition it refers to should be created."
+  }
+}
+
+run "library_include_takes_a_definition_alone" {
+  command = plan
+
+  variables {
+    policy_library_path    = "./tests/fixtures/library"
+    policy_library_include = ["audit-untagged-resource-groups"]
+  }
+
+  assert {
+    condition     = toset(keys(azurerm_policy_definition.this)) == toset(["audit-untagged-resource-groups"]) && length(azurerm_policy_set_definition.this) == 0
+    error_message = "Only the named definition should be created."
+  }
+}
+
+run "library_include_of_nothing_creates_nothing" {
+  command = plan
+
+  variables {
+    policy_library_path    = "./tests/fixtures/library"
+    policy_library_include = []
+  }
+
+  assert {
+    condition     = length(azurerm_policy_definition.this) == 0 && length(azurerm_policy_set_definition.this) == 0
+    error_message = "An empty set should create nothing from the folder."
+  }
+}
+
+run "rejects_a_name_the_library_does_not_have" {
+  command = plan
+
+  variables {
+    policy_library_path    = "./tests/fixtures/library"
+    policy_library_include = ["network-guardrail"]
+  }
+
+  expect_failures = [terraform_data.library_guard]
+}
+
 # definition_management_group_id puts the library at a management group, so the initiative moves to
 # the management group resource.
 run "library_at_management_group" {
